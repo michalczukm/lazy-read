@@ -1,11 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { Ellipsis, Link2, Plus } from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Ellipsis, Link2, Plus, Search } from 'lucide-react'
+import Fuse from 'fuse.js/basic'
 import type { Article } from '../shared'
 import { api, ApiError, messageFor } from './api'
 import { ArticleLink } from './ArticleLink'
 import { Reader } from './Reader'
 import { Landscape } from './Landscape'
 import { ArticleActions, articleName } from './ArticleActions'
+
+function fold(text: string) {
+  return text.toLowerCase().replaceAll('ł', 'l')
+}
 
 type QueueProps = {
   articles: Article[]
@@ -15,7 +20,16 @@ type QueueProps = {
 
 export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
   const [archived, setArchived] = useState(false)
-  const articles = library.filter(article => article.archived === archived)
+  const [query, setQuery] = useState<string>()
+  const searching = query !== undefined
+  const titles = useMemo(() => searching ? new Fuse(library, {
+    keys: [{ name: 'title', getFn: article => fold(article.title) }],
+    ignoreDiacritics: true,
+    ignoreLocation: true,
+  }) : undefined, [library, searching])
+  const articles = query?.trim() && titles
+    ? titles.search(fold(query.trim())).map(result => result.item)
+    : library.filter(article => article.archived === archived)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
@@ -56,12 +70,31 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
   return (
     <main>
       <div className="collection">
-        <h1>{archived ? 'Archive' : 'Queue'}</h1>
-        <button className="lazy-button lazy-button--text" onClick={() => setArchived(!archived)}>
-          {archived ? 'Queue' : 'Archive'}
-        </button>
+        <h1>{searching ? 'Search' : archived ? 'Archive' : 'Queue'}</h1>
+        {searching ? (
+          <button className="lazy-button lazy-button--text" onClick={() => setQuery(undefined)}>Done</button>
+        ) : (
+          <div className="actions">
+            <button className="lazy-button lazy-button--icon" aria-label="Search" onClick={() => setQuery('')}>
+              <Search aria-hidden="true" />
+            </button>
+            <button className="lazy-button lazy-button--text" onClick={() => setArchived(!archived)}>
+              {archived ? 'Queue' : 'Archive'}
+            </button>
+          </div>
+        )}
       </div>
-      <form hidden={archived} className="lazy-field-group composer" onSubmit={submit}>
+      {searching && (
+        <div className="lazy-field-group composer">
+          <label className="lazy-label" htmlFor="search">Queue and archive</label>
+          <div className="field">
+            <Search aria-hidden="true" size={20} />
+            <input id="search" className="lazy-field" type="search" placeholder="Search titles"
+              autoFocus={!query} value={query} onChange={event => setQuery(event.target.value)} />
+          </div>
+        </div>
+      )}
+      <form hidden={archived || searching} className="lazy-field-group composer" onSubmit={submit}>
         <label className="lazy-label" htmlFor="url">
           Article URL
         </label>
