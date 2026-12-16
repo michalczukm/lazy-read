@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Archive, ArrowLeft, ArrowUpRight } from 'lucide-react'
+import { Archive, ArrowLeft } from 'lucide-react'
 import type { Article, Reading, Progress } from '../shared'
 import { api, ApiError, messageFor } from './api'
 import { articleName } from './ArticleActions'
 import { TextSetting } from './TextSettings'
 import { useReadingPosition } from './useReadingPosition'
+import { ArticleView } from './ArticleView'
 import './reader.css'
 
 type ReaderProps = {
@@ -64,15 +65,13 @@ export function Reader({ article, back, signedOut, appearance, refresh }: Reader
   return (
     <main className="reader">
       <nav aria-label="Reader" className={hidden ? 'tucked' : ''} onFocus={() => setHidden(false)}>
-        <button className="lazy-button lazy-button--text" onClick={back}>
-          <ArrowLeft size={18} aria-hidden="true" /> Back
+        <button className="lazy-button lazy-button--text back" onClick={back} aria-label="Back">
+          <ArrowLeft size={21} aria-hidden="true" /> <span>Back</span>
         </button>
+        <ArticleView url={article.url} frameBlocked={reading?.frameBlocked ?? true} />
         <button className="lazy-button lazy-button--icon" aria-label="Text settings"
           aria-expanded={settings} onClick={() => setSettings(!settings)}>Aa</button>
         {appearance}
-        <a className="lazy-button lazy-button--text" href={article.url} target="_blank" rel="noopener noreferrer">
-          Original <ArrowUpRight size={18} aria-hidden="true" />
-        </a>
         {settings && (
           <section className="text-settings" aria-label="Text settings">
             <TextSetting label="Text size" value={size} min={90} max={190} change={setSize} />
