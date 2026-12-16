@@ -1,5 +1,6 @@
 import { openDB, type DBSchema } from 'idb'
 import type { Article, Library, Progress, Reading } from '../shared'
+import { localProgress } from './progress'
 import { api, ApiError } from './api'
 
 type Copy = { reading: Reading, images: Record<string, Blob> }
@@ -73,7 +74,8 @@ export async function syncCopies(
 
 export async function openReading(article: Article, urls: string[]): Promise<Reading & { progress: Progress }> {
   try {
-    return await api('articles/' + article.id)
+    const reading = await api<Reading & { progress: Progress }>('articles/' + article.id)
+    return { ...reading, progress: localProgress(article.id, reading.progress) }
   } catch (error) {
     if (error instanceof ApiError && error.status < 500) throw error
     const copy = await (await storage).get('copies', article.id)
@@ -84,6 +86,6 @@ export async function openReading(article: Article, urls: string[]): Promise<Rea
       urls.push(url)
       html = html.replaceAll(`src="${path}"`, `src="${url}"`)
     }
-    return { ...copy.reading, html, progress: article.progress }
+    return { ...copy.reading, html, progress: localProgress(article.id, article.progress) }
   }
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Library } from '../shared'
 import { api, ApiError, messageFor } from './api'
 import { forgetLibrary, savedLibrary, syncCopies, type Availability } from './offline'
+import { forgetPositions, syncProgress } from './progress'
 import { shellReady } from './register'
 
 export function useLibrary() {
@@ -25,7 +26,10 @@ export function useLibrary() {
     let current: Library | undefined
     let online = navigator.onLine
     try {
-      if (online) current = await api<Library>('library')
+      if (online) {
+        current = await api<Library>('library')
+        if (active() && current.expiresAt > Date.now()) await syncProgress(current)
+      }
     } catch (error) {
       if (!active()) return
       if (error instanceof ApiError && error.status === 401) return clear()
@@ -62,6 +66,7 @@ export function useLibrary() {
       await api('logout', {})
       clear()
       localStorage.setItem('signedOut', String(Date.now()))
+      forgetPositions()
       await forgetLibrary()
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) clear()
@@ -74,10 +79,12 @@ export function useLibrary() {
     function resume() {
       if (!document.hidden) void refresh()
     }
+    window.addEventListener('expired', clear)
     window.addEventListener('offline', refresh)
     window.addEventListener('online', refresh)
     document.addEventListener('visibilitychange', resume)
     return () => {
+      window.removeEventListener('expired', clear)
       window.removeEventListener('offline', refresh)
       window.removeEventListener('online', refresh)
       document.removeEventListener('visibilitychange', resume)

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
 import { browser, evaluate, signIn } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
@@ -14,7 +15,8 @@ async function online(state) {
 }
 const app = await serve(publisher(url => {
   if (url.pathname === '/city') return html(page('A weekend in Łódź',
-    '<p>The last tram carried us back to the city centre just before midnight.</p>'))
+    Array.from({ length: 60 }, (_, i) =>
+      `<p>Stop ${i + 1}. The last tram carried us back to the city centre just before midnight.</p>`).join('')))
   if (url.pathname === '/second') return html(illustrated.replaceAll('Seasons in the valley', 'The second valley'))
   return illustration(url)
 }))
@@ -33,6 +35,7 @@ try {
   const valley = await add('/reading')
 
   await browser('open', app.url)
+  await browser('set', 'viewport', '375', '650')
   await signIn(app.password)
   await see('Seasons in the valley')
   await see('Available offline')
@@ -71,6 +74,47 @@ try {
   await click('Back')
   await online(true)
   await browser('wait', '--fn', 'document.querySelector("li")?.innerText.includes("Available offline")')
+  const stop = n => `Array.from(document.querySelectorAll("article p")).find(p => p.innerText.startsWith("Stop ${n}."))`
+  async function readTo(n) {
+    await evaluate(`scrollBy(0, ${stop(n)}.getBoundingClientRect().top - 70)`)
+    await browser('wait', '550')
+  }
+  async function openCity(at) {
+    await click('A weekend in Łódź')
+    await see('Stop 60.')
+    assert.ok(await evaluate(`Math.abs(${stop(at)}.getBoundingClientRect().top - 80) < 25`), 'Resume at stop ' + at)
+  }
+  async function synced(n) {
+    for (let i = 0; i < 60; i++) {
+      const current = (await owner.library()).articles.find(article => article.id === city)
+      if (current.progress.paragraph === n) return
+      await delay(50)
+    }
+    assert.fail('Expected synced paragraph ' + n)
+  }
+  await online(false)
+  await browser('reload')
+  await see('A weekend in Łódź')
+  await click('A weekend in Łódź')
+  await see('Stop 60.')
+  await readTo(24)
+  await browser('reload')
+  await see('A weekend in Łódź')
+  await openCity(24)
+  await owner.post('/api/articles/' + city + '/progress', { base: 0, paragraph: 42 })
+  await browser('reload')
+  await online(true)
+  await browser('wait', 'input[type=url]:enabled')
+  await openCity(42)
+  await online(false)
+  await readTo(12)
+  await browser('reload')
+  await see('A weekend in Łódź')
+  await openCity(12)
+  await online(true)
+  await synced(12)
+  await browser('reload')
+  await openCity(12)
   console.log('Offline browser journey passed.')
 } finally {
   await browser('close')
