@@ -4,6 +4,11 @@ import { serve } from './harness.mjs'
 
 const app = await serve()
 try {
+  const { headers } = await fetch(app.url)
+  const policy = headers.get('Content-Security-Policy') ?? ''
+  assert.match(policy, /frame-ancestors 'none'/)
+  assert.match(policy, /script-src 'self';/)
+  assert.equal(headers.get('X-Content-Type-Options'), 'nosniff')
   await browser('open', app.url)
   await browser('wait', 'input[type=password]')
   await browser('wait', '--fn', '!!navigator.serviceWorker.controller')
