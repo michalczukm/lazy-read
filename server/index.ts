@@ -1,4 +1,5 @@
 import { organize } from "./organize";
+import { issueShortcutKey, revokeShortcutKey, shortcutActive, validShortcutKey } from "./shortcut";
 import { listArticles, saveArticle } from "./articles";
 import { session, signIn, signOut } from "./session";
 
@@ -26,17 +27,19 @@ async function readJson(request: Request): Promise<Record<string, unknown> | Res
 }
 
 async function route(request: Request, env: Env) {
-  const { pathname, origin } = new URL(request.url);
+  const { pathname, origin, protocol } = new URL(request.url);
   if (!pathname.startsWith("/api/")) return error(404, "Not found.");
+  const route = request.method + " " + pathname;
+  const shortcut = route === "POST /api/shortcut";
   if (request.method === "POST") {
-    if (request.headers.get("Origin") !== origin) return error(403, "Invalid request origin.");
+    const from = request.headers.get("Origin");
+    if (from !== origin && !(shortcut && !from)) return error(403, "Invalid request origin.");
     if (request.headers.get("Content-Type")?.split(";")[0]?.trim() !== "application/json") {
       return error(415, "Send JSON with this request.");
     }
   }
-  const route = request.method + " " + pathname;
+  const ip = request.headers.get("CF-Connecting-IP") ?? "local";
   if (route === "POST /api/login") {
-    const ip = request.headers.get("CF-Connecting-IP") ?? "local";
     const check = await env.LIMITER.limit({ key: "login:" + ip });
     if (!check.success) return error(429, "Too many sign-in attempts. Try again in a minute.");
     const body = await readJson(request);
@@ -46,8 +49,34 @@ async function route(request: Request, env: Env) {
     return Response.json({ ok: true }, { headers: { "Set-Cookie": cookie } });
   }
 
-  const owner = await session(request, env.DB);
+  if (shortcut) {
+    if (protocol !== "https:") return error(403, "Use the HTTPS Shortcut address.");
+    const check = await env.LIMITER.limit({ key: "shortcut:" + ip });
+    if (!check.success) return error(429, "Too many save attempts. Try again in a minute.");
+    if (!await validShortcutKey(request, env.DB)) {
+      return error(401, "Check the Shortcut key in lazy-read Settings.");
+    }
+  }
+  const owner = shortcut ? null : await session(request, env.DB);
+  if (shortcut || (owner && route === "POST /api/articles")) {
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    if (!await saveArticle(env.DB, body.url)) {
+      return error(400, "Enter one public HTTPS article URL.");
+    }
+    return Response.json({ ok: true });
+  }
   if (!owner) return error(401, "Sign in to open your library.");
+  if (route === "GET /api/shortcut/key") {
+    return Response.json({ active: await shortcutActive(env.DB) });
+  }
+  if (route === "POST /api/shortcut/key") {
+    return Response.json({ key: await issueShortcutKey(env.DB) });
+  }
+  if (route === "POST /api/shortcut/revoke") {
+    await revokeShortcutKey(env.DB);
+    return Response.json({ ok: true });
+  }
   if (route === "POST /api/organize") {
     const body = await readJson(request);
     if (body instanceof Response) return body;
@@ -62,14 +91,6 @@ async function route(request: Request, env: Env) {
   }
   if (route === "GET /api/library") {
     return Response.json({ articles: await listArticles(env.DB), expiresAt: owner.expiresAt });
-  }
-  if (route === "POST /api/articles") {
-    const body = await readJson(request);
-    if (body instanceof Response) return body;
-    if (!await saveArticle(env.DB, body.url)) {
-      return error(400, "Enter one public HTTPS article URL.");
-    }
-    return Response.json({ ok: true });
   }
   return error(404, "Not found.");
 }

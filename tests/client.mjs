@@ -21,3 +21,9 @@ export async function login({ request, password }) {
   }
   return { cookie, get, post, library }
 }
+
+export async function beforeRateLimitBurst() {
+  // Miniflare resets counters on the minute, even in the middle of a burst.
+  const remaining = 60_000 - Date.now() % 60_000
+  if (remaining < 2_000) await new Promise(resolve => setTimeout(resolve, remaining + 50))
+}
