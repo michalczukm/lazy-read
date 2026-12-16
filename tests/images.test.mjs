@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { setup } from './harness.mjs'
+import { login } from './client.mjs'
+import { diagram, html, illustration, page, prepared, publisher } from './publisher.mjs'
+
+const url = 'https://publisher.test/reading'
+
+test('Reader shows private illustrations in place and keeps captions and text for missing ones', async t => {
+  const app = await setup(t, publisher(illustration))
+  const owner = await login(app)
+  await owner.post('/api/articles', { url })
+  const article = await prepared(owner, url)
+  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  assert.match(reading.html, /Early summer.*<figure>.*<img [^>]*alt="The valley in June"[^>]*>.*<figcaption>The first day of summer.*Snow returns.*The last day of autumn.*By December/s)
+  assert.doesNotMatch(reading.html, /publisher.test|valley.png|missing.png/)
+  assert.equal(reading.images.length, 1)
+  const [path] = reading.images
+  assert.ok(path.startsWith('/api/'))
+  assert.ok(reading.html.includes(`src="${path}"`))
+  assert.equal((await app.request(path)).status, 401)
+  const { key } = await (await owner.post('/api/shortcut/key')).json()
+  assert.equal((await app.request(path, { headers: { authorization: 'Bearer ' + key } })).status, 401)
+  const response = await owner.get(path)
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('content-type'), 'image/png')
+  assert.equal(response.headers.get('cache-control'), 'private, no-store')
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), diagram)
+})
+
+test('unsafe destinations, oversized files and disguised HTML keep only the alternative text', async t => {
+  const requests = []
+  const pictures = ['redirect', 'oversized', 'html', 'svg', 'valid']
+    .map(name => `<figure><img src="/${name}" alt="Figure ${name}"></figure>`).join('')
+  const app = await setup(t, publisher((destination, request) => {
+    requests.push({ host: destination.hostname, headers: request.headers })
+    const png = bytes => new Response(bytes, { headers: { 'content-type': 'image/png' } })
+    switch (destination.pathname) {
+      case '/reading': return html(page('Examples', `<p>Examples of five illustrations.</p>${pictures}`))
+      case '/redirect': return Response.redirect('https://private.test/secret')
+      case '/oversized': return png(Buffer.concat([diagram, Buffer.alloc(2_000_000)]))
+      case '/html': return png('<script>alert(1)</script>')
+      case '/svg': return new Response('<svg onload="alert(1)"/>', { headers: { 'content-type': 'image/svg+xml' } })
+      default: return png(diagram)
+    }
+  }, host => host === 'private.test' ? '192.168.1.1' : '93.184.216.34'))
+  const owner = await login(app)
+  await owner.post('/api/articles', { url })
+  const article = await prepared(owner, url)
+  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  assert.match(reading.html, /Figure redirect.*Figure oversized.*Figure html.*Figure svg.*alt="Figure valid"/s)
+  assert.equal(reading.images.length, 1)
+  assert.equal(reading.html.match(/<img /g).length, 1)
+  assert.ok(requests.every(({ host, headers }) =>
+    host === 'publisher.test' && !headers.has('cookie') && !headers.has('authorization')
+  ))
+})
+
+test('long galleries have a request budget and repeated images share one private copy', async t => {
+  const sources = ['/first', '/first', ...Array.from({ length: 10 }, (_, i) => '/image-' + i)]
+  const gallery = sources.map(src => `<figure><img alt="Illustration ${src}" src="${src}"></figure>`).join('')
+  const requests = []
+  const owner = await login(await setup(t, publisher(({ pathname }) => {
+    if (pathname === '/reading') return html(page('Gallery', `<p>Views of the city.</p>${gallery}`))
+    requests.push(pathname)
+    return new Response(diagram, { headers: { 'content-type': 'image/png' } })
+  })))
+  await owner.post('/api/articles', { url })
+  const article = await prepared(owner, url)
+  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  assert.equal(requests.length, 8)
+  assert.equal(reading.images.length, 8)
+  assert.equal(reading.html.split(reading.images[0]).length - 1, 2)
+  assert.match(reading.html, /Illustration \/image-9/)
+})
+
+test('deleting a saved article revokes its images, including across saves during a delayed download', async t => {
+  const started = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  t.after(() => resume.resolve())
+  let delayed = false
+  const owner = await login(await setup(t, publisher(async destination => {
+    if (delayed && destination.pathname === '/valley.png') {
+      started.resolve()
+      await resume.promise
+    }
+    return illustration(destination)
+  })))
+  const remove = async id => {
+    const response = await owner.post('/api/organize', { action: 'delete', id, confirmed: true, archived: false })
+    assert.equal(response.status, 200)
+  }
+  await owner.post('/api/articles', { url })
+  const first = await prepared(owner, url)
+  const { images: [path] } = await (await owner.get('/api/articles/' + first.id)).json()
+  await remove(first.id)
+  assert.equal((await owner.get(path)).status, 404)
+
+  delayed = true
+  await owner.post('/api/articles', { url })
+  await started.promise
+  const [pending] = (await owner.library()).articles
+  await remove(pending.id)
+  delayed = false
+  resume.resolve()
+  await owner.post('/api/articles', { url })
+  const latest = await prepared(owner, url)
+  const { images: [replacement] } = await (await owner.get('/api/articles/' + latest.id)).json()
+  assert.equal((await owner.get(replacement)).status, 200)
+  assert.equal((await owner.get(path)).status, 404)
+  assert.equal((await owner.get('/api/articles/' + pending.id)).status, 404)
+  assert.deepEqual((await owner.library()).articles.map(a => a.id), [latest.id])
+})

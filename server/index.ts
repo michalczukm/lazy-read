@@ -1,5 +1,6 @@
 import { saveProgress } from "./progress";
 import { listArticles, readArticle, retryArticle, saveArticle } from "./articles";
+import { readImage } from "./images";
 import { organize } from "./organize";
 import { issueShortcutKey, revokeShortcutKey, shortcutActive, validShortcutKey } from "./shortcut";
 import { session, signIn, signOut } from "./session";
@@ -62,7 +63,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
   if (shortcut || (owner && route === "POST /api/articles")) {
     const body = await readJson(request);
     if (body instanceof Response) return body;
-    if (!await saveArticle(env.DB, body.url, ctx)) {
+    if (!await saveArticle(env, body.url, ctx)) {
       return error(400, "Enter one public HTTPS article URL.");
     }
     return Response.json({ ok: true });
@@ -81,7 +82,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
   if (route === "POST /api/organize") {
     const body = await readJson(request);
     if (body instanceof Response) return body;
-    const result = await organize(env.DB, body);
+    const result = await organize(env, body);
     if (result === "invalid") return error(400, "Invalid article action.");
     if (result === "conflict") return error(409, "Your library changed. Refresh and try again.");
     return Response.json({ ok: true });
@@ -103,10 +104,12 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
   }
   const retry = /^POST \/api\/articles\/([^/]+)\/retry$/.exec(route);
   if (retry) {
-    return await retryArticle(env.DB, retry[1], ctx)
+    return await retryArticle(env, retry[1], ctx)
       ? Response.json({ ok: true })
       : error(409, "This article cannot be retried. Refresh your library.");
   }
+  const image = /^GET \/api\/media\/([a-f0-9-]+\/\d+\/\d+)$/.exec(route);
+  if (image) return await readImage(env, image[1]) ?? error(404, "Image unavailable.");
   const read = /^GET \/api\/articles\/([^/]+)$/.exec(route);
   if (read) {
     const article = await readArticle(env.DB, read[1]);

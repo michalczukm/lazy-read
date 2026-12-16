@@ -1,3 +1,4 @@
+import { deleteImages, saveImages } from "./images";
 import { extract } from "./extract";
 import type { Article, Progress } from "../shared";
 import { publicUrl } from "./url";
@@ -25,31 +26,37 @@ function normalizedUrl(original: URL) {
   return url.href;
 }
 
-export async function saveArticle(db: D1Database, input: unknown, ctx: ExecutionContext) {
+export async function saveArticle(env: Env, input: unknown, ctx: ExecutionContext) {
   const url = publicUrl(input);
   if (!url) return false;
   const id = crypto.randomUUID();
   const startedAt = Date.now();
-  const saved = await db.prepare(`
+  const saved = await env.DB.prepare(`
     INSERT INTO articles (id, url, normalizedUrl, createdAt, status, startedAt, position)
     VALUES (?, ?, ?, ?, 'preparing', ?, (SELECT coalesce(max(position), 0) + 1 FROM articles))
     ON CONFLICT(normalizedUrl) DO UPDATE SET archived = 0, position = excluded.position
     WHERE articles.archived = 1
     RETURNING id
   `).bind(id, url.href, normalizedUrl(url), startedAt, startedAt).first<string>("id");
-  if (saved === id) ctx.waitUntil(prepare(db, id, url.href, startedAt));
+  if (saved === id) ctx.waitUntil(prepare(env, id, url.href, startedAt));
   return true;
 }
 
-export async function retryArticle(db: D1Database, id: string, ctx: ExecutionContext) {
+export async function retryArticle(env: Env, id: string, ctx: ExecutionContext) {
   const startedAt = Date.now();
-  const url = await db.prepare(`
-    UPDATE articles SET status = 'preparing', startedAt = ?
-    WHERE id = ? AND (status = 'failed' OR ${stalled})
-    RETURNING url
-  `).bind(startedAt, id, startedAt - attemptLifetime).first<string>("url");
-  if (!url) return false;
-  ctx.waitUntil(prepare(db, id, url, startedAt));
+  const [previous, retry] = await env.DB.batch<{ url?: string, startedAt?: number }>([
+    env.DB.prepare("SELECT startedAt FROM articles WHERE id = ?").bind(id),
+    env.DB.prepare(`
+      UPDATE articles SET status = 'preparing', startedAt = ?
+      WHERE id = ? AND (status = 'failed' OR ${stalled})
+      RETURNING url
+    `).bind(startedAt, id, startedAt - attemptLifetime),
+  ]);
+  const url = retry.results[0]?.url;
+  if (typeof url !== "string") return false;
+  const interrupted = previous.results[0]?.startedAt;
+  if (typeof interrupted === "number") ctx.waitUntil(deleteImages(env.MEDIA, id, interrupted));
+  ctx.waitUntil(prepare(env, id, url, startedAt));
   return true;
 }
 
@@ -58,22 +65,26 @@ export async function readArticle(db: D1Database, id: string) {
     .bind(id).first<Progress & { reader: string }>();
   if (!row) return null;
   const { reader, ...progress } = row;
-  return { ...JSON.parse(reader), progress };
+  return { images: [], ...JSON.parse(reader), progress };
 }
 
-async function prepare(db: D1Database, id: string, url: string, startedAt: number) {
+async function prepare(env: Env, id: string, url: string, startedAt: number) {
+  let uploaded = false;
   try {
     const { title, minutes, reading, imageUrls } = await extract(url);
+    await saveImages(env.MEDIA, id, startedAt, reading, imageUrls);
+    uploaded = reading.images.length > 0;
     const body = JSON.stringify(reading);
-    const images = JSON.stringify(imageUrls);
     // Leave room for metadata and URLs within D1's 2,000,000-byte row limit.
-    if (new TextEncoder().encode(body + images + title).length > 1_500_000) throw new Error("Article too large");
-    await db.prepare(`
-      UPDATE articles SET status = 'ready', title = ?, minutes = ?, reader = ?, imageUrls = ?
+    if (new TextEncoder().encode(body + title).length > 1_500_000) throw new Error("Article too large");
+    const result = await env.DB.prepare(`
+      UPDATE articles SET status = 'ready', title = ?, minutes = ?, reader = ?
       WHERE id = ? AND startedAt = ?
-    `).bind(title, minutes, body, images, id, startedAt).run();
+    `).bind(title, minutes, body, id, startedAt).run();
+    if (result.meta.changes) return;
   } catch {
-    await db.prepare("UPDATE articles SET status = 'failed' WHERE id = ? AND startedAt = ?")
+    await env.DB.prepare("UPDATE articles SET status = 'failed' WHERE id = ? AND startedAt = ?")
       .bind(id, startedAt).run();
   }
+  if (uploaded) await deleteImages(env.MEDIA, id, startedAt);
 }

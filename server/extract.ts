@@ -2,6 +2,7 @@ import Defuddle from "defuddle";
 import { parseHTML } from "linkedom";
 import type { Reading } from "../shared";
 import { publicUrl } from "./url";
+import { maxImages } from "./images";
 import { fetchRemote } from "./remote";
 
 type MarkupNode = {
@@ -39,8 +40,13 @@ function sanitize(body: MarkupNode, base: string) {
     if (tag === "img") {
       const alt = escape(node.getAttribute("alt") || "");
       const src = resolve(node.getAttribute("src"));
-      if (!src || imageUrls.length >= 32) return alt;
-      const index = imageUrls.push(src.href) - 1;
+      if (!src) return alt;
+      src.hash = "";
+      let index = imageUrls.indexOf(src.href);
+      if (index < 0) {
+        if (imageUrls.length >= maxImages) return alt;
+        index = imageUrls.push(src.href) - 1;
+      }
       return `<span data-image="${index}">${alt}</span>`;
     }
     const content = node.childNodes.map(render).join("");
@@ -92,6 +98,7 @@ export async function extract(source: string) {
     byline: article.author,
     frameBlocked: frameBlocked(headers),
     html,
+    images: [],
   };
   if (!clean.body.querySelector("p,li,pre,blockquote") || !clean.body.textContent.trim()) {
     throw new Error("No article text");

@@ -18,6 +18,7 @@ export type Library = {
 
 export type Reading = {
   html: string
+  images: string[]
   language: string
   byline: string
   frameBlocked: boolean

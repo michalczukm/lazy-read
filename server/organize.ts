@@ -1,4 +1,6 @@
-export async function organize(db: D1Database, body: Record<string, unknown>) {
+import { deleteImages } from "./images";
+
+export async function organize({ DB: db, MEDIA }: Env, body: Record<string, unknown>) {
   const { action, id, neighbor } = body;
   if (typeof id !== "string") return "invalid";
   if ((action === "up" || action === "down") && typeof neighbor === "string") {
@@ -28,9 +30,11 @@ export async function organize(db: D1Database, body: Record<string, unknown>) {
     return result.meta.changes === 1 ? "ok" : "conflict";
   }
   if (action === "delete" && body.confirmed === true && typeof body.archived === "boolean") {
-    const result = await db.prepare("DELETE FROM articles WHERE id = ? AND archived = ?")
-      .bind(id, body.archived).run();
-    return result.meta.changes === 1 ? "ok" : "conflict";
+    const removed = await db.prepare("DELETE FROM articles WHERE id = ? AND archived = ? RETURNING startedAt")
+      .bind(id, body.archived).first<{ startedAt: number | null }>();
+    if (!removed) return "conflict";
+    if (removed.startedAt) await deleteImages(MEDIA, id, removed.startedAt);
+    return "ok";
   }
   return "invalid";
 }
