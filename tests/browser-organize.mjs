@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
-import { browser, evaluate, signIn, save } from './browser-helpers.mjs'
+import { browser, click, evaluate, signIn, save } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 
-const click = name => browser('find', 'role', 'button', 'click', '--name', name, '--exact')
 const menu = name => click('Actions for example.org/' + name)
 const order = async (...names) => {
   const links = "Array.from(document.querySelectorAll('main li a[href^=https]'), a => a.href)"

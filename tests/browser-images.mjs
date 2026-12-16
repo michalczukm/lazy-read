@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
-import { browser, evaluate, signIn, save } from './browser-helpers.mjs'
+import { browser, click, evaluate, signIn, save } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 import { illustration, publisher } from './publisher.mjs'
 
 const app = await serve(publisher(illustration))
-const click = name => browser('find', 'role', 'button', 'click', '--name', name, '--exact')
 try {
   await browser('open', app.url)
   await browser('set', 'viewport', '320', '720')

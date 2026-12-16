@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, evaluate, signIn, save } from './browser-helpers.mjs'
+import { browser, click, evaluate, signIn, save } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 import { html, page, publisher, technical } from './publisher.mjs'
 
@@ -10,7 +10,6 @@ const app = await serve(publisher(url => {
   return html(available ? technical : page('Access', '<p>Sign in to continue reading.</p>'))
 }))
 const url = 'https://publisher.test/reading'
-const click = name => browser('find', 'role', 'button', 'click', '--name', name, '--exact')
 const see = text => browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
 try {
   await browser('open', app.url)

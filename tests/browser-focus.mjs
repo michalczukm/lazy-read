@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, evaluate, signIn } from './browser-helpers.mjs'
+import { browser, click, evaluate, signIn } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 import { login } from './client.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
@@ -9,7 +9,6 @@ const paragraphs = Array.from({ length: 60 }, (_, i) =>
 const title = 'The journey home'
 const app = await serve(publisher(url => html(page(url.pathname === '/long' ? title : 'Timetable ' + url.pathname,
   url.pathname === '/long' ? paragraphs + `<pre><code>${'train'.repeat(100)}</code></pre>` : '<p>Leaving at noon.</p>'))))
-const click = name => browser('find', 'role', 'button', 'click', '--name', name, '--exact')
 const wait = expression => browser('wait', '--fn', expression)
 const stop = 'Array.from(document.querySelectorAll("article p")).find(p => p.innerText.startsWith("Stop 30."))'
 const open = async () => {

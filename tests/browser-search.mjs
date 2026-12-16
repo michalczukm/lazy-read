@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict'
-import { browser, evaluate, signIn } from './browser-helpers.mjs'
+import { browser, click, evaluate, signIn } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
 
-const click = name => browser('find', 'role', 'button', 'click', '--name', name, '--exact')
 const search = query => browser('find', 'role', 'searchbox', 'fill', query)
 const titles = () => evaluate("Array.from(document.querySelectorAll('main li strong'), el => el.innerText)")
 const fixtures = new Map([

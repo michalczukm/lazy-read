@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
-import { browser, evaluate, signIn } from './browser-helpers.mjs'
+import { browser, click, evaluate, signIn } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 import { html, illustrated, illustration, page, prepared, publisher } from './publisher.mjs'
 
-const click = name => browser('find', 'role', 'button', 'click', '--name', name, '--exact')
 const see = text => browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
 async function online(state) {
   const reported = await evaluate('navigator.onLine')

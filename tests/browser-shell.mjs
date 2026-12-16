@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, evaluate } from './browser-helpers.mjs'
+import { browser, click, evaluate } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 
 const app = await serve()
@@ -10,7 +10,7 @@ try {
   await evaluate('caches.keys().then(names => Promise.all(names.map(name => caches.delete(name))))')
   await browser('reload')
   await browser('wait', 'input[type=password]')
-  await browser('find', 'role', 'button', 'click', '--name', 'Dark mode')
+  await click('Dark mode')
   await browser('set', 'offline', 'on')
   await browser('reload')
   await browser('wait', 'input[type=password]')

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, evaluate, signIn, save } from './browser-helpers.mjs'
+import { browser, click, evaluate, signIn, save } from './browser-helpers.mjs'
 
 import { serve } from './harness.mjs'
 
@@ -27,7 +27,7 @@ try {
       'parseFloat(getComputedStyle(document.activeElement).outlineWidth) >= 3',
     ),
   )
-  await browser('find', 'role', 'button', 'click', '--name', 'Dark mode')
+  await click('Dark mode')
   await browser('find', 'label', 'Password', 'fill', 'incorrect')
   await browser('press', 'Enter')
   await browser('wait', '[role="alert"]')
@@ -65,7 +65,7 @@ try {
     await evaluate('document.documentElement.scrollWidth <= innerWidth'),
   )
 
-  await browser('find', 'role', 'button', 'click', '--name', 'Sign out')
+  await click('Sign out')
   await browser('wait', 'input[type=password]')
   await browser('reload')
   await browser('wait', 'input[type=password]')

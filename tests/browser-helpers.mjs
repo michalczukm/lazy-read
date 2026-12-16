@@ -16,6 +16,10 @@ export async function evaluate(expression) {
   return JSON.parse(await browser('--json', 'eval', expression)).data.result
 }
 
+export function click(name) {
+  return browser('find', 'role', 'button', 'click', '--name', name, '--exact')
+}
+
 export async function signIn(password) {
   await browser('wait', 'input[type=password]')
   await browser('find', 'label', 'Password', 'fill', password)

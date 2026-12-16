@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, evaluate, signIn } from './browser-helpers.mjs'
+import { browser, click, evaluate, signIn } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 import { login } from './client.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
@@ -11,7 +11,6 @@ const app = await serve(publisher(url => url.pathname === '/restricted'
   : html(page('The river walk', paragraphs))))
 const url = 'https://publisher.test/walk'
 const restricted = 'https://publisher.test/restricted'
-const click = name => browser('find', 'role', 'button', 'click', '--name', name, '--exact')
 const marker = 'Array.from(document.querySelectorAll("article p")).find(p => p.innerText.startsWith("Day 14."))'
 const position = () => evaluate(`${marker}.getBoundingClientRect().top`)
 try {
