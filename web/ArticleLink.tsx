@@ -34,7 +34,7 @@ export function ArticleLink({ article, open, refresh, signedOut, offline, availa
   }
 
   if (article.status === 'ready') {
-    const status = availability ?? (article.archived || offline ? 'Online only' : 'Downloading…')
+    const status = availability ?? (article.archived || offline || import.meta.env.DEV ? 'Online only' : 'Downloading…')
     return (
       <button disabled={offline && status === 'Online only'} aria-describedby={article.id + '-details'} id={article.id} className="article-link" aria-label={name} onClick={() => open(article.id)}>
         <strong>{name}</strong>

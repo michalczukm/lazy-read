@@ -28,6 +28,30 @@ export async function forgetLibrary() {
   await Promise.all([tx.objectStore('library').clear(), tx.objectStore('copies').clear(), tx.done])
 }
 
+async function download(id: string, active: () => boolean) {
+  const db = await storage
+  let copy = await db.get('copies', id)
+  if (!copy) {
+    if (!active()) return
+    const reading = await api<Reading>('articles/' + id)
+    if (!active()) return
+    copy = { reading, images: {} }
+    await db.put('copies', copy, id)
+  }
+  for (const path of copy.reading.images) {
+    if (copy.images[path]) continue
+    if (!active()) return
+    const response = await fetch(path, { cache: 'no-store' }).catch(() => undefined)
+    if (response?.status === 401) throw new ApiError('Sign in again.', 401)
+    if (!response?.ok || !response.headers.get('Content-Type')?.startsWith('image/')) continue
+    const blob = await response.blob()
+    if (!active()) return
+    copy.images[path] = blob
+    await db.put('copies', copy, id)
+  }
+  return copy
+}
+
 export async function syncCopies(
   library: Library, online: boolean, active: () => boolean, report: (state: Availability) => void,
 ) {
@@ -44,29 +68,16 @@ export async function syncCopies(
   const state: Availability = {}
   for (const { id } of queue) {
     if (!active()) return
-    let copy = await db.get('copies', id)
-    if (online && active()) {
-      if (!copy) {
-        const reading = await api<Reading>('articles/' + id)
-        if (!active()) return
-        copy = { reading, images: {} }
-        await db.put('copies', copy, id)
-      }
-      for (const path of copy.reading.images) {
-        if (copy.images[path]) continue
-        if (!active()) return
-        const response = await fetch(path, { cache: 'no-store' }).catch(() => undefined)
-        if (response?.status === 401) throw new ApiError('Sign in again.', 401)
-        if (!response?.ok) continue
-        const blob = await response.blob()
-        if (!active()) return
-        copy.images[path] = blob
-        await db.put('copies', copy, id)
-      }
+    let copy
+    try {
+      copy = online ? await download(id, active) : await db.get('copies', id)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) throw error
+      copy = await db.get('copies', id)
     }
     if (!active()) return
-    state[id] = !copy ? 'Online only' :
-      copy.reading.images.every(path => copy.images[path]) ? 'Available offline' : 'Text only'
+    const complete = copy?.reading.images.every(path => copy?.images[path])
+    state[id] = !copy ? 'Online only' : complete ? 'Available offline' : 'Text only'
     report({ ...state })
   }
   return state

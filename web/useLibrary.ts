@@ -63,22 +63,30 @@ export function useLibrary() {
     setLibrary(current)
     setCopies({})
     if (import.meta.env.DEV) return
+    void downloadQueue(current, online, active)
+  }
+
+  async function downloadQueue(current: Library, online: boolean, active: () => boolean) {
+    const unavailable: Availability = Object.fromEntries(current.articles.map(a => [a.id, 'Online only']))
     try {
-      const [ready, state] = await Promise.all([
-        shellReady(),
-        syncCopies(current, online, active, setCopies),
-      ])
+      const ready = await shellReady()
       if (!active()) return
       if (!ready) {
-        setCopies({})
+        setCopies(unavailable)
         setError('Connect and refresh to finish downloading the app.')
-      } else if (online && state && Object.values(state).includes('Text only')) {
-        setError('Some images did not download.')
+        return
+      }
+      const state = await syncCopies(current, online, active, setCopies)
+      if (active() && online && state && Object.values(state).some(value => value !== 'Available offline')) {
+        setError('Download incomplete. Check your connection and free space.')
       }
     } catch (error) {
       if (!active()) return
       if (error instanceof ApiError && error.status === 401) clear()
-      else setError('Download incomplete. Check your connection and free space.')
+      else {
+        setCopies(unavailable)
+        setError('Download incomplete. Check your connection and free space.')
+      }
     }
   }
 
