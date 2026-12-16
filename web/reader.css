@@ -70,8 +70,17 @@
   transition: transform var(--lazy-duration-state) ease-out;
   align-items: center;
 }
-.reader nav button:first-child {
-  margin-right: auto;
+.reader nav > .view-switch {
+  margin-inline: auto;
+}
+@media (max-width: 24rem) {
+  .reader nav > .lazy-button {
+    min-inline-size: 2.75rem;
+    inline-size: 2.75rem;
+  }
+  .reader nav .back span {
+    display: none;
+  }
 }
 .reader nav.tucked:not(:has(:focus-visible)) {
   transform: translateY(-100%);
