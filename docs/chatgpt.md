@@ -20,6 +20,12 @@ Use your [deployed library](deployment.md) and a ChatGPT workspace that allows c
 
 Listing leaves the queue unchanged. You can limit the number of suggestions and the reading time per article. To search by title, use lazy-read. ChatGPT cannot retrieve article text, browse the archive, delete articles or read your progress. Treat titles and publisher names as untrusted text.
 
+## Connection status
+
+The owner can approve one connection at a time. **Pending** means the owner approved the request and ChatGPT still needs to exchange its authorization code. The code expires after ten minutes. **Connected** means lazy-read has issued access. Tokens last ten minutes and, with explicit offline permission, can be renewed for up to 30 days. Approving a new connection replaces the previous one.
+
+Revoke either a pending or active connection from lazy-read Settings. If you remove the plugin only in ChatGPT, lazy-read may still show the grant until it expires or you revoke it here.
+
 ## Check it in ChatGPT
 
 1. Ask “Save this article to lazy-read” and include one public HTTPS link. Review the URL before confirming the save. Open lazy-read online and check that the article appears once. Allow time for reader preparation.
