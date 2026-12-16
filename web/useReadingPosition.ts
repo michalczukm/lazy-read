@@ -10,24 +10,13 @@ export function useReadingPosition(id: string, start: Progress | undefined, hide
     const blocks = prose.current.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,pre,figure,table,blockquote')
     let { paragraph } = start
     const opened = session()
-    let sent = start
-    let writing = false
+    let recorded = start
     let timer: number
     let restored = -1
 
-    async function flush() {
-      if (writing || sent.paragraph === paragraph || locked() || opened !== session()) return
-      writing = true
-      const target = paragraph
-      try {
-        const saved = await saveProgress(id, sent, target)
-        sent = { paragraph: target, version: saved.paragraph === target ? saved.version : sent.version }
-      } catch {
-        return
-      } finally {
-        writing = false
-      }
-      if (target !== paragraph) void flush()
+    function flush() {
+      if (recorded.paragraph === paragraph || locked() || opened !== session()) return
+      recorded = saveProgress(id, recorded, paragraph)
     }
 
     function restore() {
@@ -57,15 +46,17 @@ export function useReadingPosition(id: string, start: Progress | undefined, hide
     const resize = new ResizeObserver(restore)
     resize.observe(prose.current)
     window.addEventListener('scroll', scroll)
+    window.addEventListener('blur', flush)
     window.addEventListener('pagehide', flush)
     document.addEventListener('visibilitychange', flush)
     return () => {
       resize.disconnect()
       window.removeEventListener('scroll', scroll)
+      window.removeEventListener('blur', flush)
       window.removeEventListener('pagehide', flush)
       document.removeEventListener('visibilitychange', flush)
       window.clearTimeout(timer)
-      void flush()
+      flush()
     }
   }, [start, id, hide])
   return prose

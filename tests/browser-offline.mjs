@@ -90,6 +90,20 @@ try {
     await evaluate(`scrollBy(0, ${stop(n)}.getBoundingClientRect().top - 70)`)
     await browser('wait', '550')
   }
+  async function delayProgressResponse() {
+    await evaluate(`(() => {
+      const send = window.fetch
+      const pending = new Promise(resolve => { window.releaseProgress = resolve })
+      window.fetch = async (...args) => {
+        const response = await send(...args)
+        if (response.url.endsWith('/progress')) {
+          window.fetch = send
+          await pending
+        }
+        return response
+      }
+    })()`)
+  }
   async function openCity(at) {
     await click('A weekend in Łódź')
     await see('Stop 60.')
@@ -128,6 +142,22 @@ try {
   await synced(10)
   await browser('reload')
   await openCity(10)
+  await delayProgressResponse()
+  await readTo(20)
+  await synced(20)
+  await readTo(15)
+  await evaluate('window.releaseProgress()')
+  await synced(15)
+  await delayProgressResponse()
+  await readTo(16)
+  await synced(16)
+  await online(false)
+  await evaluate(`scrollBy(0, ${stop(21)}.getBoundingClientRect().top - 70)`)
+  await browser('reload')
+  await see('A weekend in Łódź')
+  await openCity(21)
+  await online(true)
+  await synced(21)
   await online(false)
   await readTo(19)
   await owner.post('/api/organize', { action: 'delete', id: city, confirmed: true, archived: false })
