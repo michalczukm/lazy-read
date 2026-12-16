@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowUpRight } from 'lucide-react'
 import type { Article, Reading, Progress } from '../shared'
-import { api, ApiError, messageFor } from './api'
+import { openReading } from './offline'
+import { ApiError, messageFor } from './api'
 import { articleName } from './ArticleActions'
 import { TextSetting } from './TextSettings'
 import { useReadingPosition } from './useReadingPosition'
@@ -32,16 +33,22 @@ export function Reader({ article, back, signedOut, appearance }: ReaderProps) {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    const urls: string[] = []
+    const revoke = () => urls.forEach(url => URL.revokeObjectURL(url))
     let closed = false
     window.scrollTo(0, 0)
-    api<Reading & { progress: Progress }>('articles/' + article.id).then(result => {
-      if (!closed) setReading(result)
+    openReading(article, urls).then(result => {
+      if (closed) revoke()
+      else setReading(result)
     }).catch(error => {
       if (closed) return
       if (error instanceof ApiError && error.status === 401) signedOut()
       else setError(messageFor(error))
     })
-    return () => { closed = true }
+    return () => {
+      closed = true
+      revoke()
+    }
   }, [article.id])
 
   return (

@@ -5,13 +5,15 @@ import { api, ApiError, messageFor } from './api'
 import { articleName } from './ArticleActions'
 
 type LinkProps = {
+  offline: boolean
+  availability?: string
   article: Article
   open: (id: string) => void
   refresh: () => Promise<void>
   signedOut: () => void
 }
 
-export function ArticleLink({ article, open, refresh, signedOut }: LinkProps) {
+export function ArticleLink({ article, open, refresh, signedOut, offline, availability }: LinkProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const name = articleName(article)
@@ -32,16 +34,17 @@ export function ArticleLink({ article, open, refresh, signedOut }: LinkProps) {
   }
 
   if (article.status === 'ready') {
+    const status = availability ?? (article.archived || offline ? 'Online only' : 'Downloading…')
     return (
-      <button id={article.id} className="article-link" aria-label={name} onClick={() => open(article.id)}>
+      <button disabled={offline && status === 'Online only'} aria-describedby={article.id + '-details'} id={article.id} className="article-link" aria-label={name} onClick={() => open(article.id)}>
         <strong>{name}</strong>
-        <span className="lazy-note">{domain} · {article.minutes} min read</span>
+        <span id={article.id + '-details'} className="lazy-note">{domain} · {article.minutes} min read · {status}</span>
       </button>
     )
   }
   return (
     <div className="unprepared">
-      <a className="article-link" href={article.url} target="_blank" rel="noopener noreferrer">
+      <a className="article-link" href={offline ? undefined : article.url} target="_blank" rel="noopener noreferrer">
         <strong>{name}</strong>
         <span className="lazy-note">
           {article.status === 'preparing' ? 'Preparing…' : 'Reader unavailable'} ·{' '}
@@ -49,7 +52,7 @@ export function ArticleLink({ article, open, refresh, signedOut }: LinkProps) {
         </span>
       </a>
       {article.status === 'failed' && (
-        <button className="lazy-button lazy-button--text" disabled={busy} onClick={retry}>
+        <button className="lazy-button lazy-button--text" disabled={busy || offline} onClick={retry}>
           Retry
         </button>
       )}

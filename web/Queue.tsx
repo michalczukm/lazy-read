@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Ellipsis, Link2, Plus, Search } from 'lucide-react'
 import Fuse from 'fuse.js/basic'
+import type { Availability } from './offline'
 import type { Article } from '../shared'
 import { api, ApiError, messageFor } from './api'
 import { ArticleLink } from './ArticleLink'
@@ -13,13 +14,15 @@ function fold(text: string) {
 }
 
 type QueueProps = {
+  offline: boolean
+  copies: Availability
   appearance: ReactNode
   articles: Article[]
   refresh: () => Promise<void>
   signedOut: () => void
 }
 
-export function Queue({ articles: library, refresh, signedOut, appearance }: QueueProps) {
+export function Queue({ articles: library, refresh, signedOut, appearance, offline, copies }: QueueProps) {
   const [archived, setArchived] = useState(false)
   const [query, setQuery] = useState<string>()
   const searchField = useRef<HTMLInputElement>(null)
@@ -55,10 +58,11 @@ export function Queue({ articles: library, refresh, signedOut, appearance }: Que
     document.getElementById(id)?.focus({ preventScroll: true })
   }, [current])
   useEffect(() => {
-    if (!library.some(article => article.status === 'preparing')) return
+    if (offline) select(undefined)
+    if (offline || !library.some(article => article.status === 'preparing')) return
     const timer = window.setTimeout(refresh, 1200)
     return () => window.clearTimeout(timer)
-  }, [library, refresh])
+  }, [library, refresh, offline])
 
   if (current) {
     return <Reader article={current} appearance={appearance} back={() => setReading(undefined)} signedOut={signedOut} />
@@ -101,6 +105,7 @@ export function Queue({ articles: library, refresh, signedOut, appearance }: Que
           </div>
         )}
       </div>
+      {offline && <p className="lazy-note" role="status">Offline · Connect to make changes.</p>}
       {searching && (
         <div className="lazy-field-group composer">
           <label className="lazy-label" htmlFor="search">Queue and archive</label>
@@ -137,7 +142,7 @@ export function Queue({ articles: library, refresh, signedOut, appearance }: Que
               spellCheck={false}
               placeholder="Paste a link"
               className="lazy-field"
-              disabled={busy}
+              disabled={busy || offline}
               aria-invalid={!!error}
               aria-describedby={error ? 'save-error' : undefined}
               onChange={() => {
@@ -146,7 +151,7 @@ export function Queue({ articles: library, refresh, signedOut, appearance }: Que
               }}
             />
           </div>
-          <button className="lazy-button lazy-button--primary" disabled={busy}>
+          <button className="lazy-button lazy-button--primary" disabled={busy || offline}>
             <Plus aria-hidden="true" size={20} /> {busy ? 'Saving…' : 'Save'}
           </button>
         </div>
@@ -165,10 +170,11 @@ export function Queue({ articles: library, refresh, signedOut, appearance }: Que
         <ol className="articles">
           {articles.map((article, index) => (
             <li key={article.id}>
-              <ArticleLink article={article} open={open} refresh={refresh} signedOut={signedOut} />
+              <ArticleLink offline={offline} availability={copies[article.id]} article={article} open={open} refresh={refresh} signedOut={signedOut} />
               {searching && <span className="lazy-note">{article.archived ? 'Archive' : 'Queue'}</span>}
               <button className="lazy-button lazy-button--icon"
                 aria-label={`Actions for ${articleName(article)}`}
+                disabled={offline}
                 aria-haspopup="dialog"
                 onClick={() => {
                   setSaved(false)

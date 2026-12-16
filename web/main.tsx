@@ -10,8 +10,8 @@ import {
   Moon,
   Sun,
 } from 'lucide-react'
-import type { Library } from '../shared'
-import { api, ApiError, messageFor } from './api'
+import { useLibrary } from './useLibrary'
+import { api, messageFor } from './api'
 import { Queue } from './Queue'
 import { Settings } from './Settings'
 import { Landscape } from './Landscape'
@@ -71,7 +71,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
     <main className="sign-in">
       <Landscape />
       <h1>Welcome back</h1>
-      <p>Sign in to your private reading queue.</p>
+      <p>{navigator.onLine ? 'Sign in to your private reading queue.' : 'Connect to the internet to sign in.'}</p>
       <form className="lazy-field-group" onSubmit={submit}>
         <label className="lazy-label" htmlFor="password">
           Password
@@ -113,65 +113,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
 
 function App() {
   const appearance = useAppearance()
-  const [library, setLibrary] = useState<Library | null>()
-  const [error, setError] = useState('')
-  const [signingOut, setSigningOut] = useState(false)
-
-  function clear() {
-    setLibrary(null)
-    setError('')
-  }
-
-  async function refresh() {
-    setError('')
-    try {
-      const current = await api<Library>('library')
-      setLibrary(current.expiresAt > Date.now() ? current : null)
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) clear()
-      else setError(messageFor(error))
-    }
-  }
-
-  async function signOut() {
-    setSigningOut(true)
-    try {
-      await api('logout', {})
-      clear()
-      localStorage.setItem('signedOut', String(Date.now()))
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) clear()
-      else setError('Could not sign out. ' + messageFor(error))
-    } finally {
-      setSigningOut(false)
-    }
-  }
-
-  useEffect(() => {
-    void refresh()
-  }, [])
-  useEffect(() => {
-    if (!library) return
-    const expiresAt = library.expiresAt
-    let timeout: number
-    function check() {
-      window.clearTimeout(timeout)
-      const left = expiresAt - Date.now()
-      if (left <= 0) clear()
-      else timeout = window.setTimeout(check, Math.min(left, 2_147_483_647))
-    }
-    function onStorage(event: StorageEvent) {
-      if (event.key === 'signedOut') clear()
-    }
-    check()
-    window.addEventListener('storage', onStorage)
-    document.addEventListener('visibilitychange', check)
-    return () => {
-      window.clearTimeout(timeout)
-      window.removeEventListener('storage', onStorage)
-      document.removeEventListener('visibilitychange', check)
-    }
-  }, [library])
+  const { library, error, offline, copies, refresh, signOut, clear } = useLibrary()
 
   return (
     <>
@@ -182,11 +124,10 @@ function App() {
         </div>
         <div className="actions">
           {appearance}
-          {library && <Settings signedOut={clear} />}
+          {library && !offline && <Settings signedOut={clear} />}
           {library && (
             <button
               className="lazy-button sign-out"
-              disabled={signingOut}
               onClick={signOut}
             >
               <LogOut size={18} aria-hidden="true" />
@@ -209,6 +150,8 @@ function App() {
         <Queue
           appearance={appearance}
           articles={library.articles}
+          offline={offline}
+          copies={copies}
           refresh={refresh}
           signedOut={clear}
         />

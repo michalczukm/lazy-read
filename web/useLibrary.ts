@@ -1,0 +1,101 @@
+import { useEffect, useRef, useState } from 'react'
+import type { Library } from '../shared'
+import { api, ApiError, messageFor } from './api'
+import { forgetLibrary, savedLibrary, syncCopies, type Availability } from './offline'
+import { shellReady } from './register'
+
+export function useLibrary() {
+  const [library, setLibrary] = useState<Library | null>()
+  const [offline, setOffline] = useState(!navigator.onLine)
+  const [copies, setCopies] = useState<Availability>({})
+  const [error, setError] = useState('')
+  const generation = useRef(0)
+
+  function clear() {
+    generation.current++
+    setLibrary(null)
+    setCopies({})
+    setError('')
+  }
+
+  async function refresh() {
+    const run = ++generation.current
+    const active = () => run === generation.current
+    setError('')
+    let current: Library | undefined
+    let online = navigator.onLine
+    try {
+      if (online) current = await api<Library>('library')
+    } catch (error) {
+      if (!active()) return
+      if (error instanceof ApiError && error.status === 401) return clear()
+      online = false
+    }
+    if (!online) current = await savedLibrary().catch(() => undefined)
+    if (!active()) return
+    setOffline(!online)
+    if (!current || current.expiresAt <= Date.now()) return clear()
+    setLibrary(current)
+    setCopies({})
+    try {
+      const [ready, state] = await Promise.all([
+        shellReady(),
+        syncCopies(current, online, active, setCopies),
+      ])
+      if (!active()) return
+      if (!ready) {
+        setCopies({})
+        setError('Connect and refresh to finish downloading the app.')
+      } else if (online && state && Object.values(state).includes('Text only')) {
+        setError('Some images did not download.')
+      }
+    } catch (error) {
+      if (!active()) return
+      if (error instanceof ApiError && error.status === 401) clear()
+      else setError('Download incomplete. Check your connection and free space.')
+    }
+  }
+
+  async function signOut() {
+    try {
+      await api('logout', {})
+      clear()
+      localStorage.setItem('signedOut', String(Date.now()))
+      await forgetLibrary()
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) clear()
+      else setError('Could not sign out. ' + messageFor(error))
+    }
+  }
+
+  useEffect(() => {
+    void refresh()
+    window.addEventListener('offline', refresh)
+    return () => window.removeEventListener('offline', refresh)
+  }, [])
+
+  useEffect(() => {
+    if (!library) return
+    const expiresAt = library.expiresAt
+    let timeout: number
+    function check() {
+      window.clearTimeout(timeout)
+      const left = expiresAt - Date.now()
+      if (left <= 0) clear()
+      else timeout = window.setTimeout(check, Math.min(left, 2_147_483_647))
+    }
+    function onStorage(event: StorageEvent) {
+      if (event.key === 'signedOut') clear()
+    }
+    check()
+    window.addEventListener('storage', onStorage)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      window.clearTimeout(timeout)
+      window.removeEventListener('storage', onStorage)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [library])
+
+  return { library, error, offline, copies, refresh, signOut, clear }
+}
