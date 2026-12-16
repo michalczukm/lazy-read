@@ -1,7 +1,7 @@
 import { openDB, type DBSchema } from 'idb'
 import type { Article, Library, Progress, Reading } from '../shared'
 import { localProgress } from './progress'
-import { api, ApiError } from './api'
+import { api, ApiError, request } from './api'
 
 type Copy = { reading: Reading, images: Record<string, Blob> }
 interface Device extends DBSchema {
@@ -16,7 +16,8 @@ const storage = openDB<Device>('lazy-read', 1, {
   },
 })
 
-export type Availability = Record<string, 'Available offline' | 'Text only' | 'Online only'>
+export type CopyStatus = 'complete' | 'text' | 'online'
+export type Availability = Record<string, CopyStatus>
 
 export async function savedLibrary() {
   return (await storage).get('library', 'owner')
@@ -41,10 +42,12 @@ async function download(id: string, active: () => boolean) {
   for (const path of copy.reading.images) {
     if (copy.images[path]) continue
     if (!active()) return
-    const response = await fetch(path, { cache: 'no-store' }).catch(() => undefined)
-    if (response?.status === 401) throw new ApiError('Sign in again.', 401)
+    const response = await request(path).catch(() => undefined)
     if (!response?.ok || !response.headers.get('Content-Type')?.startsWith('image/')) continue
     const blob = await response.blob()
+    const image = await createImageBitmap(blob).catch(() => undefined)
+    if (!image) continue
+    image.close()
     if (!active()) return
     copy.images[path] = blob
     await db.put('copies', copy, id)
@@ -71,13 +74,13 @@ export async function syncCopies(
     let copy
     try {
       copy = online ? await download(id, active) : await db.get('copies', id)
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) throw error
+    } catch {
+      if (!active()) return
       copy = await db.get('copies', id)
     }
     if (!active()) return
     const complete = copy?.reading.images.every(path => copy?.images[path])
-    state[id] = !copy ? 'Online only' : complete ? 'Available offline' : 'Text only'
+    state[id] = !copy ? 'online' : complete ? 'complete' : 'text'
     report({ ...state })
   }
   return state

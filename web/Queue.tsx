@@ -3,7 +3,7 @@ import { Ellipsis, Link2, Plus, Search } from 'lucide-react'
 import Fuse from 'fuse.js/basic'
 import type { Availability } from './offline'
 import type { Article } from '../shared'
-import { api, ApiError, messageFor } from './api'
+import { api, messageFor } from './api'
 import { ArticleLink } from './ArticleLink'
 import { Reader } from './Reader'
 import { Landscape } from './Landscape'
@@ -19,10 +19,9 @@ type QueueProps = {
   appearance: ReactNode
   articles: Article[]
   refresh: () => Promise<void>
-  signedOut: () => void
 }
 
-export function Queue({ articles: library, refresh, signedOut, appearance, offline, copies }: QueueProps) {
+export function Queue({ articles: library, refresh, appearance, offline, copies }: QueueProps) {
   const [archived, setArchived] = useState(false)
   const [query, setQuery] = useState<string>()
   const searchField = useRef<HTMLInputElement>(null)
@@ -64,7 +63,7 @@ export function Queue({ articles: library, refresh, signedOut, appearance, offli
   }, [library, refresh, offline])
 
   if (current) {
-    return <Reader offline={offline} article={current} refresh={refresh} appearance={appearance} back={() => setReading(undefined)} signedOut={signedOut} />
+    return <Reader offline={offline} article={current} refresh={refresh} appearance={appearance} back={() => setReading(undefined)} />
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -80,8 +79,7 @@ export function Queue({ articles: library, refresh, signedOut, appearance, offli
       setSaved(true)
       await refresh()
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) signedOut()
-      else setError(messageFor(error))
+      setError(messageFor(error))
     } finally {
       setBusy(false)
     }
@@ -169,7 +167,7 @@ export function Queue({ articles: library, refresh, signedOut, appearance, offli
         <ol className="articles">
           {articles.map((article, index) => (
             <li key={article.id}>
-              <ArticleLink offline={offline} availability={copies[article.id]} article={article} open={open} refresh={refresh} signedOut={signedOut} />
+              <ArticleLink offline={offline} availability={copies[article.id]} article={article} open={open} refresh={refresh} />
               {searching && <span className="lazy-note">{article.archived ? 'Archive' : 'Queue'}</span>}
               <button className="lazy-button lazy-button--icon"
                 aria-label={`Actions for ${articleName(article)}`}
@@ -203,7 +201,7 @@ export function Queue({ articles: library, refresh, signedOut, appearance, offli
       )}
       {selection && (
         <ArticleActions offline={offline} {...selection} canMove={!searching} refresh={refresh}
-          signedOut={signedOut} close={() => select(undefined)} />
+          close={() => select(undefined)} />
       )}
     </main>
   )

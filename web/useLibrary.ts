@@ -3,7 +3,7 @@ import type { Library } from '../shared'
 import { finishSignOut, locked, session } from './session'
 import { api, ApiError } from './api'
 import { forgetLibrary, savedLibrary, syncCopies, type Availability } from './offline'
-import { forgetPositions, syncProgress } from './progress'
+import { forgetPositions, forgetSyncedPositions, syncProgress } from './progress'
 import { shellReady } from './register'
 
 export function useLibrary() {
@@ -12,9 +12,11 @@ export function useLibrary() {
   const [copies, setCopies] = useState<Availability>({})
   const [error, setError] = useState('')
   const generation = useRef(0)
+  const confirmed = useRef<Library | undefined>(undefined)
 
   function hide() {
     generation.current++
+    confirmed.current = undefined
     setLibrary(null)
     setCopies({})
     setError('')
@@ -23,7 +25,8 @@ export function useLibrary() {
   function clear() {
     if (!locked()) localStorage.setItem('session', 'locked')
     hide()
-    forgetPositions()
+    if (session() === 'logout') forgetPositions()
+    else forgetSyncedPositions()
     void forgetLibrary().catch(() => setError('Clear site data to remove downloads.'))
   }
 
@@ -45,6 +48,7 @@ export function useLibrary() {
     setError('')
     let current: Library | undefined
     let online = navigator.onLine
+    let failed = false
     try {
       if (online) {
         current = await api<Library>('library')
@@ -52,41 +56,39 @@ export function useLibrary() {
       }
     } catch (error) {
       if (!active()) return
-      if (error instanceof ApiError && error.status === 401) return clear()
+      failed = error instanceof ApiError
       online = false
     }
-    if (!online) current = await savedLibrary().catch(() => undefined)
+    if (!online) current = confirmed.current ?? await savedLibrary().catch(() => undefined)
     if (!active()) return
-    setOffline(!online)
-    if (!current) return hide()
-    if (current.expiresAt <= Date.now()) return clear()
+    setOffline(!online && !failed)
+    if (failed) setError('Could not refresh the library. Try again.')
+    if (!current && !failed) return hide()
+    if (current && current.expiresAt <= Date.now()) return clear()
+    confirmed.current = current
     setLibrary(current)
     setCopies({})
-    if (import.meta.env.DEV) return
+    if (!current || import.meta.env.DEV) return
     void downloadQueue(current, online, active)
   }
 
   async function downloadQueue(current: Library, online: boolean, active: () => boolean) {
-    const unavailable: Availability = Object.fromEntries(current.articles.map(a => [a.id, 'Online only']))
+    const unavailable: Availability = Object.fromEntries(current.articles.map(a => [a.id, 'online']))
     try {
-      const ready = await shellReady()
+      const [ready, state] = await Promise.all([
+        shellReady(),
+        syncCopies(current, online, active, setCopies),
+      ])
       if (!active()) return
       if (!ready) {
-        setCopies(unavailable)
         setError('Connect and refresh to finish downloading the app.')
-        return
-      }
-      const state = await syncCopies(current, online, active, setCopies)
-      if (active() && online && state && Object.values(state).some(value => value !== 'Available offline')) {
+      } else if (online && state && Object.values(state).some(value => value !== 'complete')) {
         setError('Download incomplete. Check your connection and free space.')
       }
-    } catch (error) {
+    } catch {
       if (!active()) return
-      if (error instanceof ApiError && error.status === 401) clear()
-      else {
-        setCopies(unavailable)
-        setError('Download incomplete. Check your connection and free space.')
-      }
+      setCopies(unavailable)
+      setError('Download incomplete. Check your connection and free space.')
     }
   }
 
@@ -135,5 +137,5 @@ export function useLibrary() {
     }
   }, [library])
 
-  return { library, error, offline, copies, refresh, signOut, clear }
+  return { library, error, offline, copies, refresh, signOut }
 }

@@ -7,13 +7,27 @@ export class ApiError extends Error {
   }
 }
 
+export function session() {
+  return localStorage.getItem('session')
+}
+
+export async function request(url: string, init?: RequestInit) {
+  const started = session()
+  const response = await fetch(url, { cache: 'no-store', ...init })
+  if (started !== session()) throw new DOMException('Session changed.', 'AbortError')
+  if (response.status === 401 && url !== '/api/login' && url !== '/api/logout') {
+    window.dispatchEvent(new Event('expired'))
+    throw new ApiError('Sign in again.', 401)
+  }
+  return response
+}
+
 export async function api<T = { ok: true }>(
   path: string,
   body?: object,
   keepalive = false,
 ): Promise<T> {
-  const response = await fetch('/api/' + path, {
-    cache: 'no-store',
+  const response = await request('/api/' + path, {
     keepalive,
     ...(body && {
       method: 'POST',
@@ -21,9 +35,11 @@ export async function api<T = { ok: true }>(
       body: JSON.stringify(body),
     }),
   })
-  const data = await response.json()
-  if (!response.ok) throw new ApiError(data.error, response.status)
-  return data as T
+  if (!response.ok) {
+    const data = await response.json().catch(() => undefined)
+    throw new ApiError(data?.error ?? 'Please try again.', response.status)
+  }
+  return response.json()
 }
 
 export function messageFor(error: unknown) {

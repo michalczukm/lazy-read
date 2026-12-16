@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
 import type { Article } from '../shared'
-import { api, ApiError, messageFor } from './api'
+import { api, messageFor } from './api'
 import './organize.css'
 
 export function articleName(article: Article) {
@@ -14,11 +14,10 @@ type ActionsProps = {
   canMove: boolean
   offline: boolean
   refresh: () => Promise<void>
-  signedOut: () => void
   close: () => void
 }
 
-export function ArticleActions({ articles, index, canMove, refresh, signedOut, close, offline }: ActionsProps) {
+export function ArticleActions({ articles, index, canMove, refresh, close, offline }: ActionsProps) {
   const article = articles[index]
   const dialog = useRef<HTMLDialogElement>(null)
   const [confirming, setConfirming] = useState(false)
@@ -44,8 +43,7 @@ export function ArticleActions({ articles, index, canMove, refresh, signedOut, c
       await refresh()
       dialog.current?.close()
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) signedOut()
-      else setError(messageFor(error))
+      setError(messageFor(error))
     } finally {
       setBusy(false)
     }

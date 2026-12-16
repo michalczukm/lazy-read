@@ -1,8 +1,6 @@
-import { api, ApiError } from './api'
+import { api, ApiError, session } from './api'
 
-export function session() {
-  return localStorage.getItem('session')
-}
+export { session }
 
 export function locked() {
   return session() === 'locked' || session() === 'logout'

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Archive, ArrowLeft } from 'lucide-react'
 import type { Article, Reading, Progress } from '../shared'
 import { openReading } from './offline'
-import { api, ApiError, messageFor } from './api'
+import { api, messageFor } from './api'
 import { articleName } from './ArticleActions'
 import { TextSetting } from './TextSettings'
 import { useReadingPosition } from './useReadingPosition'
@@ -15,10 +15,9 @@ type ReaderProps = {
   article: Article
   refresh: () => Promise<void>
   back: () => void
-  signedOut: () => void
 }
 
-export function Reader({ article, back, signedOut, appearance, refresh, offline }: ReaderProps) {
+export function Reader({ article, back, appearance, refresh, offline }: ReaderProps) {
   const [archiving, setArchiving] = useState(false)
   const [archiveError, setArchiveError] = useState('')
   async function archive() {
@@ -28,8 +27,7 @@ export function Reader({ article, back, signedOut, appearance, refresh, offline 
       await refresh()
       back()
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) signedOut()
-      else setArchiveError(messageFor(error))
+      setArchiveError(messageFor(error))
     } finally {
       setArchiving(false)
     }
@@ -61,8 +59,7 @@ export function Reader({ article, back, signedOut, appearance, refresh, offline 
       else setReading(result)
     }).catch(error => {
       if (closed) return
-      if (error instanceof ApiError && error.status === 401) signedOut()
-      else setError(messageFor(error))
+      setError(messageFor(error))
     })
     return () => {
       closed = true

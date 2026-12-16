@@ -1,19 +1,26 @@
 import { useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import type { Article } from '../shared'
-import { api, ApiError, messageFor } from './api'
+import { api, messageFor } from './api'
 import { articleName } from './ArticleActions'
+import type { CopyStatus } from './offline'
+
+const labels = {
+  complete: 'Available offline',
+  text: 'Text only',
+  online: 'Online only',
+  downloading: 'Downloading…',
+}
 
 type LinkProps = {
   offline: boolean
-  availability?: string
+  availability?: CopyStatus
   article: Article
   open: (id: string) => void
   refresh: () => Promise<void>
-  signedOut: () => void
 }
 
-export function ArticleLink({ article, open, refresh, signedOut, offline, availability }: LinkProps) {
+export function ArticleLink({ article, open, refresh, offline, availability }: LinkProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const name = articleName(article)
@@ -26,19 +33,18 @@ export function ArticleLink({ article, open, refresh, signedOut, offline, availa
       await api('articles/' + article.id + '/retry', {})
       await refresh()
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) signedOut()
-      else setError(messageFor(error))
+      setError(messageFor(error))
     } finally {
       setBusy(false)
     }
   }
 
   if (article.status === 'ready') {
-    const status = availability ?? (article.archived || offline || import.meta.env.DEV ? 'Online only' : 'Downloading…')
+    const status = availability ?? (article.archived || offline || import.meta.env.DEV ? 'online' : 'downloading')
     return (
-      <button disabled={offline && status === 'Online only'} aria-describedby={article.id + '-details'} id={article.id} className="article-link" aria-label={name} onClick={() => open(article.id)}>
+      <button disabled={offline && status === 'online'} aria-describedby={article.id + '-details'} id={article.id} className="article-link" aria-label={name} onClick={() => open(article.id)}>
         <strong>{name}</strong>
-        <span id={article.id + '-details'} className="lazy-note">{domain} · {article.minutes} min read · {status}</span>
+        <span id={article.id + '-details'} className="lazy-note">{domain} · {article.minutes} min read · {labels[status]}</span>
       </button>
     )
   }

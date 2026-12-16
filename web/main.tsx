@@ -114,7 +114,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
 
 function App() {
   const appearance = useAppearance()
-  const { library, error, offline, copies, refresh, signOut, clear } = useLibrary()
+  const { library, error, offline, copies, refresh, signOut } = useLibrary()
 
   return (
     <>
@@ -125,7 +125,7 @@ function App() {
         </div>
         <div className="actions">
           {appearance}
-          {library && !offline && <Settings signedOut={clear} />}
+          {library && !offline && <Settings />}
           {library && (
             <button
               className="lazy-button sign-out"
@@ -154,7 +154,6 @@ function App() {
           offline={offline}
           copies={copies}
           refresh={refresh}
-          signedOut={clear}
         />
       ) : (
         <SignIn refresh={refresh} />

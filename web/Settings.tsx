@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Copy, KeyRound, Settings as Gear, Share, X } from 'lucide-react'
-import { api, ApiError, messageFor } from './api'
+import { api, messageFor } from './api'
 import './settings.css'
 
-type Props = { signedOut: () => void }
-
-export function Settings({ signedOut }: Props) {
+export function Settings() {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -17,12 +15,12 @@ export function Settings({ signedOut }: Props) {
       >
         <Gear aria-hidden="true" />
       </button>
-      {open && <ShortcutSettings signedOut={signedOut} close={() => setOpen(false)} />}
+      {open && <ShortcutSettings close={() => setOpen(false)} />}
     </>
   )
 }
 
-function ShortcutSettings({ signedOut, close }: Props & { close: () => void }) {
+function ShortcutSettings({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [active, setActive] = useState<boolean>()
   const [key, setKey] = useState('')
@@ -46,8 +44,7 @@ function ShortcutSettings({ signedOut, close }: Props & { close: () => void }) {
         setActive(false)
       }
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) signedOut()
-      else setError(messageFor(error))
+      setError(messageFor(error))
     } finally {
       setBusy(false)
     }
