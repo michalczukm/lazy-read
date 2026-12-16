@@ -6,9 +6,13 @@ export async function saveProgress(db: D1Database, id: string, body: Record<stri
   const [, result] = await db.batch<Progress>([
     db.prepare(`
       UPDATE articles SET paragraph = ?1, progressVersion = progressVersion + 1,
-        rewindBase = CASE WHEN ?1 < paragraph THEN ?2 ELSE rewindBase END
+        rewindBase = CASE WHEN ?1 < paragraph THEN ?2 ELSE rewindBase END,
+        rewindFrom = CASE WHEN ?1 < paragraph THEN paragraph ELSE rewindFrom END
       WHERE id = ?3 AND status = 'ready' AND paragraph != ?1
-        AND (progressVersion = ?2 OR (?2 BETWEEN rewindBase AND progressVersion AND paragraph < ?1))
+        AND (progressVersion = ?2 OR (
+          ?2 BETWEEN rewindBase AND progressVersion AND paragraph < ?1
+          AND NOT (rewindBase = ?2 AND rewindFrom = ?1)
+        ))
     `).bind(paragraph, base, id),
     db.prepare(`
       SELECT paragraph, progressVersion AS version FROM articles WHERE id = ? AND status = 'ready'

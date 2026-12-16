@@ -78,3 +78,15 @@ test('an offline advance survives intervening autosaves until an intentional rew
   assert.deepEqual(await save(0, 70), rewind)
   assert.deepEqual(await save(1, 40), rewind)
 })
+
+test('replaying an unchanged paragraph cannot undo a later rewind from that position', async t => {
+  const { owner, progress } = await reading(t)
+  const save = async (base, paragraph) => (await owner.post(progress, { base, paragraph })).json()
+  const current = await save(0, 70)
+  assert.deepEqual(await save(1, 70), current)
+  const rewind = await save(1, 15)
+  assert.equal(rewind.paragraph, 15)
+  assert.deepEqual(await save(1, 70), rewind)
+  assert.equal((await save(1, 40)).paragraph, 40)
+  assert.equal((await save(1, 70)).paragraph, 40)
+})
