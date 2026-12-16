@@ -33,7 +33,7 @@ export function ArticleLink({ article, open, refresh, signedOut }: LinkProps) {
 
   if (article.status === 'ready') {
     return (
-      <button className="article-link" aria-label={name} onClick={() => open(article.id)}>
+      <button id={article.id} className="article-link" aria-label={name} onClick={() => open(article.id)}>
         <strong>{name}</strong>
         <span className="lazy-note">{domain} · {article.minutes} min read</span>
       </button>

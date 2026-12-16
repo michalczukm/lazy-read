@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Ellipsis, Link2, Plus } from 'lucide-react'
 import type { Article } from '../shared'
 import { api, ApiError, messageFor } from './api'
@@ -8,12 +8,13 @@ import { Landscape } from './Landscape'
 import { ArticleActions, articleName } from './ArticleActions'
 
 type QueueProps = {
+  appearance: ReactNode
   articles: Article[]
   refresh: () => Promise<void>
   signedOut: () => void
 }
 
-export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
+export function Queue({ articles: library, refresh, signedOut, appearance }: QueueProps) {
   const [archived, setArchived] = useState(false)
   const articles = library.filter(article => article.archived === archived)
   const [busy, setBusy] = useState(false)
@@ -23,6 +24,18 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
 
   const [reading, setReading] = useState<string>()
   const current = library.find(article => article.id === reading)
+  const previous = useRef<{ id: string, y: number }>(null)
+  function open(id: string) {
+    previous.current = { id, y: window.scrollY }
+    setReading(id)
+  }
+  useLayoutEffect(() => {
+    if (current || !previous.current) return
+    const { id, y } = previous.current
+    previous.current = null
+    window.scrollTo(0, y)
+    document.getElementById(id)?.focus({ preventScroll: true })
+  }, [current])
   useEffect(() => {
     if (!library.some(article => article.status === 'preparing')) return
     const timer = window.setTimeout(refresh, 1200)
@@ -30,7 +43,7 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
   }, [library, refresh])
 
   if (current) {
-    return <Reader article={current} back={() => setReading(undefined)} signedOut={signedOut} />
+    return <Reader article={current} appearance={appearance} back={() => setReading(undefined)} signedOut={signedOut} />
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -106,7 +119,7 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
         <ol className="articles">
           {articles.map((article, index) => (
             <li key={article.id}>
-              <ArticleLink article={article} open={setReading} refresh={refresh} signedOut={signedOut} />
+              <ArticleLink article={article} open={open} refresh={refresh} signedOut={signedOut} />
               <button className="lazy-button lazy-button--icon"
                 aria-label={`Actions for ${articleName(article)}`}
                 aria-haspopup="dialog"

@@ -54,3 +54,28 @@
   max-width: 100%;
   height: auto;
 }
+#root:has(.reader) > .lazy-header {
+  display: none;
+}
+#root:has(.reader) {
+  padding-top: 0;
+}
+.reader nav {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--lazy-color-bg);
+  padding-block: max(0.5rem, env(safe-area-inset-top)) 0.5rem;
+  border-bottom: 1px solid var(--lazy-color-line);
+  transition: transform var(--lazy-duration-state) ease-out;
+  align-items: center;
+}
+.reader nav .lazy-button {
+  text-decoration: none;
+}
+.reader nav button:first-child {
+  margin-right: auto;
+}
+.reader nav.tucked:not(:has(:focus-visible)) {
+  transform: translateY(-100%);
+}
