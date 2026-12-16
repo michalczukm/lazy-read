@@ -1,4 +1,4 @@
-declare module "@lazy/theme/tokens.css?inline" {
-  const tokens: string;
-  export default tokens;
+declare module "@lazy/theme/*.css?inline" {
+  const styles: string;
+  export default styles;
 }
