@@ -140,6 +140,7 @@ try {
   await readTo(10)
   await synced(10)
   await browser('reload')
+  await see('A weekend in Łódź')
   await openCity(10)
   await delayProgressResponse()
   await readTo(20)
