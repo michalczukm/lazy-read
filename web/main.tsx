@@ -204,7 +204,7 @@ function App() {
         !error && <main role="status">Opening library…</main>
       ) : library ? (
         <Queue
-          articles={library.articles.filter((article) => !article.archived)}
+          articles={library.articles}
           refresh={refresh}
           signedOut={clear}
         />
