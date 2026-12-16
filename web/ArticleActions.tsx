@@ -11,12 +11,13 @@ export function articleName(article: Article) {
 type ActionsProps = {
   articles: Article[]
   index: number
+  canMove: boolean
   refresh: () => Promise<void>
   signedOut: () => void
   close: () => void
 }
 
-export function ArticleActions({ articles, index, refresh, signedOut, close }: ActionsProps) {
+export function ArticleActions({ articles, index, canMove, refresh, signedOut, close }: ActionsProps) {
   const article = articles[index]
   const dialog = useRef<HTMLDialogElement>(null)
   const [confirming, setConfirming] = useState(false)
@@ -74,11 +75,11 @@ export function ArticleActions({ articles, index, refresh, signedOut, close }: A
             </button>
           ) : (
             <>
-              <button className="lazy-button" disabled={busy || !articles[index - 1]}
+              <button className="lazy-button" disabled={busy || !canMove || !articles[index - 1]}
                 onClick={() => change('up', articles[index - 1].id)}>
                 <ArrowUp aria-hidden="true" size={20} /> Move up
               </button>
-              <button className="lazy-button" disabled={busy || !articles[index + 1]}
+              <button className="lazy-button" disabled={busy || !canMove || !articles[index + 1]}
                 onClick={() => change('down', articles[index + 1].id)}>
                 <ArrowDown aria-hidden="true" size={20} /> Move down
               </button>

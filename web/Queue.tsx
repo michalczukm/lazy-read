@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Ellipsis, Link2, Plus, Search } from 'lucide-react'
 import Fuse from 'fuse.js/basic'
 import type { Article } from '../shared'
@@ -21,14 +21,18 @@ type QueueProps = {
 export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
   const [archived, setArchived] = useState(false)
   const [query, setQuery] = useState<string>()
+  const searchField = useRef<HTMLInputElement>(null)
   const searching = query !== undefined
+  const term = query?.trim()
   const titles = useMemo(() => searching ? new Fuse(library, {
     keys: [{ name: 'title', getFn: article => fold(article.title) }],
     ignoreDiacritics: true,
+    threshold: 0.3,
+    ignoreFieldNorm: true,
     ignoreLocation: true,
   }) : undefined, [library, searching])
-  const articles = query?.trim() && titles
-    ? titles.search(fold(query.trim())).map(result => result.item)
+  const articles = term && titles
+    ? titles.search(fold(term)).map(result => result.item)
     : library.filter(article => article.archived === archived)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -89,8 +93,17 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
           <label className="lazy-label" htmlFor="search">Queue and archive</label>
           <div className="field">
             <Search aria-hidden="true" size={20} />
-            <input id="search" className="lazy-field" type="search" placeholder="Search titles"
-              autoFocus={!query} value={query} onChange={event => setQuery(event.target.value)} />
+            <input
+              ref={searchField}
+              id="search"
+              className="lazy-field"
+              type="search"
+              placeholder="Search titles"
+              autoFocus={!query}
+              autoComplete="off"
+              value={query}
+              onChange={event => setQuery(event.target.value)}
+            />
           </div>
         </div>
       )}
@@ -140,6 +153,7 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
           {articles.map((article, index) => (
             <li key={article.id}>
               <ArticleLink article={article} open={setReading} refresh={refresh} signedOut={signedOut} />
+              {searching && <span className="lazy-note">{article.archived ? 'Archive' : 'Queue'}</span>}
               <button className="lazy-button lazy-button--icon"
                 aria-label={`Actions for ${articleName(article)}`}
                 aria-haspopup="dialog"
@@ -152,6 +166,17 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
             </li>
           ))}
         </ol>
+      ) : searching ? (
+        <section className="empty">
+          <h2 aria-live="polite">{term ? 'No matching titles' : 'Find an article'}</h2>
+          <p>Try part of a title from your queue or archive.</p>
+          {term && (
+            <button className="lazy-button lazy-button--text" onClick={() => {
+              setQuery('')
+              searchField.current?.focus()
+            }}>Clear search</button>
+          )}
+        </section>
       ) : (
         <section className="empty">
           <Landscape />
@@ -160,7 +185,8 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
         </section>
       )}
       {selection && (
-        <ArticleActions {...selection} refresh={refresh} signedOut={signedOut} close={() => select(undefined)} />
+        <ArticleActions {...selection} canMove={!searching} refresh={refresh}
+          signedOut={signedOut} close={() => select(undefined)} />
       )}
     </main>
   )
