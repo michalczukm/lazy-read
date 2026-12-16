@@ -9,6 +9,12 @@ function cookie(value: string, seconds: number) {
   return `${cookieName}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${seconds}`;
 }
 
+export async function loginLimit(request: Request, env: Env) {
+  const ip = request.headers.get("CF-Connecting-IP") ?? "local";
+  const check = await env.LIMITER.limit({ key: "login:" + ip });
+  if (!check.success) return "Too many sign-in attempts. Try again in a minute.";
+}
+
 export async function validPassword(env: Env, password: unknown) {
   return !!env.OWNER_PASSWORD && typeof password === "string" &&
     crypto.subtle.timingSafeEqual(await digest(password), await digest(env.OWNER_PASSWORD));

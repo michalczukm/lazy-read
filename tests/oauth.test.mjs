@@ -60,6 +60,34 @@ test("the owner can approve a short-lived access token with PKCE and renew it", 
   assert.ok(updated.refresh_token && updated.refresh_token !== tokens.refresh_token);
 });
 
+test("the owner can cancel approval before ChatGPT exchanges the code", async t => {
+  const app = await setup(t, withChatGPT());
+  const owner = await login(app);
+  const code = await approve(app);
+  const status = async () => (await owner.get("/api/chatgpt")).json();
+  assert.deepEqual(await status(), { active: false, pending: true });
+  assert.equal((await exchange(app, { ...code, code_verifier: "a".repeat(43) })).status, 400);
+  assert.deepEqual(await status(), { active: false, pending: true });
+  assert.equal((await owner.post("/api/chatgpt/revoke")).status, 200);
+  assert.deepEqual(await status(), { active: false });
+  assert.equal((await exchange(app, code)).status, 400);
+});
+
+test("unused approvals and access without offline permission expire after ten minutes", async t => {
+  const app = await setup(t, withChatGPT());
+  const owner = await login(app);
+  const status = async () => (await owner.get("/api/chatgpt")).json();
+  const code = await approve(app);
+  await app.advance(601_000);
+  assert.deepEqual(await status(), { active: false });
+  assert.equal((await exchange(app, code)).status, 400);
+
+  await authorize(app, { scope: "queue:read articles:save" });
+  assert.deepEqual(await status(), { active: true });
+  await app.advance(1_202_000);
+  assert.deepEqual(await status(), { active: false });
+});
+
 test("only the owner's browser can disconnect ChatGPT independently of the Shortcut", async t => {
   const app = await setup(t, withChatGPT());
   const owner = await login(app);
@@ -80,6 +108,22 @@ test("only the owner's browser can disconnect ChatGPT independently of the Short
   assert.equal((await app.request("/mcp", { headers })).status, 401);
   const refreshed = await exchange(app, { grant_type: "refresh_token", refresh_token: tokens.refresh_token });
   assert.equal(refreshed.status, 400);
+  assert.equal((await refreshed.json()).error, "invalid_grant");
+});
+
+test("the owner can see and disconnect ChatGPT even when KV cleanup fails", async t => {
+  const app = await setup(t, withChatGPT());
+  const owner = await login(app);
+  const tokens = await authorize(app);
+  await app.advance(1_000, { failOAuthKV: true });
+  assert.deepEqual(await (await owner.get("/api/chatgpt")).json(), { active: true });
+  assert.equal((await owner.post("/api/chatgpt/revoke")).status, 200);
+  assert.deepEqual(await (await owner.get("/api/chatgpt")).json(), { active: false });
+
+  await app.advance(2_000);
+  const headers = { authorization: `Bearer ${tokens.access_token}` };
+  assert.equal((await app.request("/mcp", { headers })).status, 401);
+  const refreshed = await exchange(app, { grant_type: "refresh_token", refresh_token: tokens.refresh_token });
   assert.equal((await refreshed.json()).error, "invalid_grant");
 });
 

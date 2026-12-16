@@ -20,39 +20,69 @@ export function Settings() {
   )
 }
 
-function SettingsDialog({ close }: { close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const [active, setActive] = useState<boolean>()
-  const [key, setKey] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const [error, setError] = useState('')
+type Access = { active: boolean, pending?: boolean }
 
-  async function update(action: 'status' | 'create' | 'revoke') {
+function useAccess(path: string) {
+  const [status, setStatus] = useState<Access>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const generation = useRef(0)
+  const changing = useRef(false)
+
+  async function update(change?: () => Promise<boolean>) {
+    if (changing.current) return
+    const run = ++generation.current
+    changing.current = !!change
     setBusy(true)
     setError('')
     try {
-      if (action === 'status') {
-        setActive((await api<{ active: boolean }>('shortcut/key')).active)
-      } else if (action === 'create') {
-        setKey((await api<{ key: string }>('shortcut/key', {})).key)
-        setCopied(false)
-        setActive(true)
-      } else {
-        await api('shortcut/revoke', {})
-        setKey('')
-        setActive(false)
-      }
+      const next = change ? { active: await change() } : await api<Access>(path)
+      if (run === generation.current) setStatus(next)
     } catch (error) {
-      setError(messageFor(error))
+      if (run === generation.current) setError(messageFor(error))
     } finally {
-      setBusy(false)
+      if (run === generation.current) {
+        changing.current = false
+        setBusy(false)
+      }
     }
   }
 
   useEffect(() => {
+    void update()
+    function resume() {
+      if (!document.hidden) void update()
+    }
+    window.addEventListener('focus', resume)
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      window.removeEventListener('focus', resume)
+      document.removeEventListener('visibilitychange', resume)
+    }
+  }, [path])
+
+  return { ...status, busy, error, setError, update }
+}
+
+function SettingsDialog({ close }: { close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const { active, busy, error, setError, update } = useAccess('shortcut/key')
+  const [key, setKey] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  async function changeKey() {
+    if (active) {
+      await api('shortcut/revoke', {})
+      setKey('')
+    } else {
+      setKey((await api<{ key: string }>('shortcut/key', {})).key)
+      setCopied(false)
+    }
+    return !active
+  }
+
+  useEffect(() => {
     dialog.current?.showModal()
-    void update('status')
   }, [])
 
   async function copy() {
@@ -77,7 +107,7 @@ function SettingsDialog({ close }: { close: () => void }) {
       <p>Save links from the Share sheet. Your key can add articles, but can’t read your library.</p>
       {active === undefined && busy && <p role="status">Checking key…</p>}
       {active && !key && <p role="status" className="lazy-note">Key active. Revoke it to create a new one.</p>}
-      {key && (
+      {active && key && (
         <div className="lazy-field-group">
           <label className="lazy-label" htmlFor="shortcut-key">Copy now. This key is shown once.</label>
           <textarea id="shortcut-key" className="lazy-field" readOnly rows={2}
@@ -89,10 +119,10 @@ function SettingsDialog({ close }: { close: () => void }) {
       )}
       {error && <p className="lazy-error" role="alert">{error}</p>}
       {active === undefined ? (
-        !busy && <button className="lazy-button" onClick={() => update('status')}>Try again</button>
+        !busy && <button className="lazy-button" onClick={() => update()}>Try again</button>
       ) : (
         <button className={active ? 'lazy-button' : 'lazy-button lazy-button--primary'}
-          disabled={busy} onClick={() => update(active ? 'revoke' : 'create')}>
+          disabled={busy} onClick={() => update(changeKey)}>
           <KeyRound size={18} aria-hidden="true" /> {active ? 'Revoke key' : 'Create key'}
         </button>
       )}
@@ -113,30 +143,12 @@ function SettingsDialog({ close }: { close: () => void }) {
 function ChatGPTSettings() {
   const url = location.origin + '/mcp'
   const [copyResult, setCopyResult] = useState<'copied' | 'failed'>()
-  const [active, setActive] = useState<boolean>()
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const { active, pending, busy, error, update } = useAccess('chatgpt')
 
-  async function update(action: 'status' | 'revoke') {
-    setBusy(true)
-    setError('')
-    try {
-      if (action === 'revoke') {
-        await api('chatgpt/revoke', {})
-        setActive(false)
-      } else {
-        setActive((await api<{ active: boolean }>('chatgpt')).active)
-      }
-    } catch (error) {
-      setError(messageFor(error))
-    } finally {
-      setBusy(false)
-    }
+  async function revoke() {
+    await api('chatgpt/revoke', {})
+    return false
   }
-
-  useEffect(() => {
-    void update('status')
-  }, [])
 
   async function copy() {
     try {
@@ -153,7 +165,7 @@ function ChatGPTSettings() {
         <MessageCircle size={20} aria-hidden="true" />
         <span className="lazy-title">ChatGPT</span>
         <span className="lazy-note" role="status">
-          {active === undefined ? (error ? 'Unknown' : 'Checking…') : active ? 'Connected' : 'Not connected'}
+          {active === undefined ? (error ? 'Unknown' : 'Checking…') : pending ? 'Pending' : active ? 'Connected' : 'Not connected'}
         </span>
         <ChevronDown size={18} aria-hidden="true" />
       </summary>
@@ -161,10 +173,10 @@ function ChatGPTSettings() {
         <p>ChatGPT can save public links, restore archived links and see queue titles, sites, reading times and reader links. Article text stays private.</p>
         {error && <p className="lazy-error" role="alert">{error}</p>}
         {active === undefined && error && (
-          <button className="lazy-button" onClick={() => update('status')}>Try again</button>
+          <button className="lazy-button" onClick={() => update()}>Try again</button>
         )}
-        {active ? (
-          <button className="lazy-button" disabled={busy} onClick={() => update('revoke')}>
+        {active || pending ? (
+          <button className="lazy-button" disabled={busy} onClick={() => update(revoke)}>
             Revoke ChatGPT access
           </button>
         ) : (

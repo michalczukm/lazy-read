@@ -15,7 +15,7 @@ const { outputFiles } = await build({
 });
 
 async function start(outbound = () => new Response(null, { status: 503 }), browser = false) {
-  function options(offset = 0, failDeletes = false) {
+  function options(offset = 0, { failMediaDeletes = false, failOAuthKV = false } = {}) {
     const clock = offset ? `{ const now = Date.now; Date.now = () => now() + ${offset} }\n` : "";
     const contents = clock + outputFiles[0].text;
     return {
@@ -33,14 +33,18 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
               OWNER_PASSWORD: { type: "text", value: password },
             },
             manifest: {
-              mainModule: failDeletes ? "outage.mjs" : "index.mjs",
+              mainModule: failMediaDeletes || failOAuthKV ? "outage.mjs" : "index.mjs",
               modules: {
                 "index.mjs": { type: "esm", contents },
                 "outage.mjs": {
                   type: "esm",
                   contents: `import app from "./index.mjs";
                     export default { fetch(request, env, ctx) {
-                      env.MEDIA.delete = async () => { throw new Error("R2 unavailable") };
+                      if (${failMediaDeletes}) env.MEDIA.delete = async () => { throw new Error("R2 unavailable") };
+                      if (${failOAuthKV}) {
+                        const unavailable = async () => { throw new Error("KV unavailable") };
+                        env.OAUTH_KV.list = env.OAUTH_KV.delete = unavailable;
+                      }
                       return app.fetch(request, env, ctx);
                     } };`,
                 },
@@ -73,7 +77,7 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
       url: (await mf.ready).origin,
       password,
       request: (path, init) => mf.dispatchFetch(new URL(path, "https://reader.test"), init),
-      advance: (ms, { failMediaDeletes = false } = {}) => mf.setOptions(options(ms, failMediaDeletes)),
+      advance: (ms, failures) => mf.setOptions(options(ms, failures)),
       media: async () => (await (await mf.getR2Bucket("MEDIA")).list()).objects.map(({ key }) => key),
       failSaves: () =>
         db

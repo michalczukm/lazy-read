@@ -6,56 +6,58 @@ import {
 
 import { readBody } from "./body";
 import { showConsent } from "./consent";
-import { validPassword } from "./session";
+import { loginLimit, validPassword } from "./session";
 import { handleMcp, requiredScopes } from "./mcp";
 
 const clientId = "https://chatgpt.com/oauth/client.json";
 const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
 const scopes = [...requiredScopes, "offline_access"];
+// workers-oauth-provider fixes the authorization code lifetime at 600 seconds.
+const codeTTL = 600;
+const accessTokenTTL = 600;
+const refreshTokenTTL = 30 * 24 * 60 * 60;
 
 // KV deletions propagate asynchronously. D1 invalidates access and refresh tokens immediately.
 function currentConnection(db: D1Database) {
-  return db.prepare("SELECT connection FROM chatgpt").first<string>("connection");
+  return db.prepare("SELECT connection, grantId FROM chatgpt WHERE expiresAt > ?")
+    .bind(Date.now()).first<{ connection: string; grantId: string | null }>();
 }
 
-function authorizationServer(origin: string) {
+function authorizationServer(origin: string, issued?: (connection: string, grantId: string, ttl: number) => void) {
   return new OAuthAuthorizationServer<Env>({
     issuer: origin,
     resources: [origin + "/mcp"],
     authorizeEndpoint: "/oauth/authorize",
     clientIdMetadataDocumentEnabled: true,
     scopesSupported: scopes,
-    accessTokenTTL: 600,
+    accessTokenTTL,
+    refreshTokenTTL,
     onError: () => {},
-    async tokenExchangeCallback({ env, props, scope }) {
-      if (!props.connection || props.connection !== await currentConnection(env.DB)) {
+    async tokenExchangeCallback({ env, props, scope, grantId, grantType }) {
+      const current = await currentConnection(env.DB);
+      const initial = grantType === "authorization_code";
+      if (!current || props.connection !== current.connection || current.grantId !== (initial ? null : grantId)) {
         throw new OAuthError("invalid_grant", { description: "ChatGPT has been disconnected." });
       }
-      if (!scope.includes("offline_access")) return { refreshTokenTTL: 0 };
+      const offline = scope.includes("offline_access");
+      if (initial) issued?.(props.connection, grantId, offline ? refreshTokenTTL : accessTokenTTL);
+      if (!offline) return { refreshTokenTTL: 0 };
     },
   });
 }
 
-export async function chatGPTConnection(request: Request, env: Env) {
-  const revoke = request.method === "POST";
-  if (revoke) await env.DB.prepare("DELETE FROM chatgpt").run();
-  const connection = await currentConnection(env.DB);
-  if (!revoke && !connection) return Response.json({ active: false });
-  const api = authorizationServer(new URL(request.url).origin).getOAuthApi(env);
-  let cursor: string | undefined;
-  do {
-    const page = await api.listUserGrants("owner", { cursor });
-    for (const grant of page.items) {
-      if (grant.clientId !== clientId) continue;
-      if (revoke) await api.revokeGrant(grant.id, "owner");
-      else if (grant.metadata.connection === connection &&
-          (!grant.expiresAt || grant.expiresAt > Date.now() / 1000)) {
-        return Response.json({ active: true });
-      }
-    }
-    cursor = page.cursor;
-  } while (cursor);
-  return Response.json(revoke ? { ok: true } : { active: false });
+export async function chatGPTConnection(request: Request, env: Env, ctx: ExecutionContext) {
+  if (request.method === "GET") {
+    const current = await currentConnection(env.DB);
+    if (current && !current.grantId) return Response.json({ active: false, pending: true });
+    return Response.json({ active: !!current });
+  }
+  const grantId = await env.DB.prepare("DELETE FROM chatgpt RETURNING grantId").first<string>("grantId");
+  if (grantId) {
+    const api = authorizationServer(new URL(request.url).origin).getOAuthApi(env);
+    ctx.waitUntil(api.revokeGrant(grantId, "owner").catch(() => {}));
+  }
+  return Response.json({ ok: true });
 }
 
 function invalid(error = "invalid_request") {
@@ -98,11 +100,18 @@ async function tokenRequest(request: Request, resource: string) {
 export async function oauth(request: Request, env: Env, ctx: ExecutionContext) {
   const { pathname, origin } = new URL(request.url);
   const resource = origin + "/mcp";
-  const issuer = authorizationServer(origin);
+  let activation: D1PreparedStatement | undefined;
+  const issuer = authorizationServer(origin, (connection, grantId, ttl) => {
+    activation = env.DB.prepare(
+      "UPDATE chatgpt SET grantId = ?, expiresAt = ? WHERE connection = ? AND grantId IS NULL"
+    ).bind(grantId, Date.now() + ttl * 1000, connection);
+  });
   if (pathname === "/oauth/token" && request.method === "POST") {
     const checked = await tokenRequest(request, resource);
     if (checked instanceof Response) return checked;
-    return issuer.fetch(checked, env, ctx);
+    const response = await issuer.fetch(checked, env, ctx);
+    if (response.ok && activation && !(await activation.run()).meta.changes) return invalid("invalid_grant");
+    return response;
   }
   if (pathname === "/oauth/authorize") {
     try {
@@ -121,8 +130,8 @@ export async function oauth(request: Request, env: Env, ctx: ExecutionContext) {
       validateToken: env => async (audience, token) => {
         const grant = await issuer.validateToken(audience, token, env);
         if (!grant || grant.clientId !== clientId || grant.userId !== "owner") return null;
-        return grant.props.connection && grant.props.connection === await currentConnection(env.DB)
-          ? grant : null;
+        const current = await currentConnection(env.DB);
+        return current?.grantId && grant.props.connection === current.connection ? grant : null;
       },
       handler: {
         async fetch(request, env, ctx) {
@@ -164,10 +173,8 @@ async function authorize(request: Request, api: OAuthHelpers, env: Env) {
   if (form.get("decision") !== "approve") return new Response("Approval required.", { status: 400 });
   const approved = await api.approveConsent(request, handle);
   if (approved.request.issuer !== origin) return invalid("invalid_target");
-  const ip = request.headers.get("CF-Connecting-IP") ?? "local";
-  if (!(await env.LIMITER.limit({ key: "login:" + ip })).success) {
-    return new Response("Too many sign-in attempts. Try again in a minute.", { status: 429 });
-  }
+  const limited = await loginLimit(request, env);
+  if (limited) return new Response(limited, { status: 429 });
   if (!await validPassword(env, form.get("password"))) {
     return showConsent(api, approved.request, approved.headers);
   }
@@ -180,8 +187,8 @@ async function authorize(request: Request, api: OAuthHelpers, env: Env) {
     props: { connection },
     revokeExistingGrants: true,
   });
-  await env.DB.prepare("INSERT OR REPLACE INTO chatgpt (id, connection) VALUES (1, ?)")
-    .bind(connection).run();
+  await env.DB.prepare("INSERT OR REPLACE INTO chatgpt (id, connection, expiresAt) VALUES (1, ?, ?)")
+    .bind(connection, Date.now() + codeTTL * 1000).run();
   approved.headers.set("Location", redirectTo);
   return new Response(null, { status: 302, headers: approved.headers });
 }

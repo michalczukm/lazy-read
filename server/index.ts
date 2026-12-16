@@ -5,7 +5,7 @@ import { listArticles, readArticle, retryArticle, saveArticle } from "./articles
 import { cleanupImages, readImage } from "./images";
 import { organize } from "./organize";
 import { issueShortcutKey, revokeShortcutKey, shortcutActive, validShortcutKey } from "./shortcut";
-import { session, signIn, signOut } from "./session";
+import { loginLimit, session, signIn, signOut } from "./session";
 
 function error(status: number, message: string) {
   return Response.json({ error: message }, { status });
@@ -41,10 +41,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
       return error(415, "Send JSON with this request.");
     }
   }
-  const ip = request.headers.get("CF-Connecting-IP") ?? "local";
   if (route === "POST /api/login") {
-    const check = await env.LIMITER.limit({ key: "login:" + ip });
-    if (!check.success) return error(429, "Too many sign-in attempts. Try again in a minute.");
+    const limited = await loginLimit(request, env);
+    if (limited) return error(429, limited);
     const body = await readJson(request);
     if (body instanceof Response) return body;
     const cookie = await signIn(env, body.password);
@@ -54,6 +53,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
 
   if (shortcut) {
     if (protocol !== "https:") return error(403, "Use the HTTPS Shortcut address.");
+    const ip = request.headers.get("CF-Connecting-IP") ?? "local";
     const check = await env.LIMITER.limit({ key: "shortcut:" + ip });
     if (!check.success) return error(429, "Too many save attempts. Try again in a minute.");
     if (!await validShortcutKey(request, env.DB)) {
@@ -71,7 +71,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
   }
   if (!owner) return error(401, "Sign in to open your library.");
   if (route === "GET /api/chatgpt" || route === "POST /api/chatgpt/revoke") {
-    return chatGPTConnection(request, env);
+    return chatGPTConnection(request, env, ctx);
   }
   if (route === "GET /api/shortcut/key") {
     return Response.json({ active: await shortcutActive(env.DB) });

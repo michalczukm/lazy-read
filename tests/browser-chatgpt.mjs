@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { browser, click, evaluate } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
-import { authorize, withChatGPT } from './oauth.mjs'
+import { approve, exchange, withChatGPT } from './oauth.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
 
 const title = 'A winter walk'
@@ -62,13 +62,15 @@ try {
   const copied = await evaluate(`[...document.querySelectorAll('dialog button')].some(button =>
     button.innerText === 'Copied' && button.getBoundingClientRect().bottom <= innerHeight)`)
   assert.ok(copied, 'Copy confirmation should stay in view')
-  await click('Close settings')
 
   await owner.post('/api/shortcut/key')
-  await authorize(app)
-  await click('Settings')
+  const code = await approve(app)
+  await evaluate("window.dispatchEvent(new Event('focus'))")
+  await inSettings('Pending')
+  await inSettings('Revoke ChatGPT access')
+  assert.equal((await exchange(app, code)).status, 200)
+  await evaluate("document.dispatchEvent(new Event('visibilitychange'))")
   await inSettings('Connected')
-  await browser('find', 'text', 'ChatGPT', 'click')
   await click('Revoke ChatGPT access')
   await inSettings('Not connected')
   await click('Close settings')
