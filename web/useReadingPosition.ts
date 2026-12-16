@@ -8,21 +8,20 @@ export function useReadingPosition(id: string, start: Progress | undefined, hide
   useLayoutEffect(() => {
     if (!start || !prose.current) return
     const blocks = prose.current.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,pre,figure,table,blockquote')
-    let { version, paragraph } = start
+    let { paragraph } = start
     const opened = session()
-    let sent = paragraph
+    let sent = start
     let writing = false
     let timer: number
     let restored = -1
 
     async function flush() {
-      if (writing || sent === paragraph || locked() || opened !== session()) return
+      if (writing || sent.paragraph === paragraph || locked() || opened !== session()) return
       writing = true
       const target = paragraph
       try {
-        const saved = await saveProgress(id, { base: version, paragraph: target })
-        sent = target
-        if (saved.paragraph === target) version = saved.version
+        const saved = await saveProgress(id, sent, target)
+        sent = { paragraph: target, version: saved.paragraph === target ? saved.version : sent.version }
       } catch {
         return
       } finally {

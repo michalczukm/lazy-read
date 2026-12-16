@@ -23,8 +23,12 @@ async function upload(id: string, position: Position) {
   return saved
 }
 
-export async function saveProgress(id: string, update: { base: number, paragraph: number }) {
-  const position = { version: update.base, paragraph: update.paragraph, pending: true }
+export async function saveProgress(id: string, previous: Progress, paragraph: number) {
+  const current = stored(id)
+  const version = current && !current.pending && current.paragraph === previous.paragraph
+    ? Math.max(previous.version, current.version)
+    : previous.version
+  const position = { version, paragraph, pending: true }
   // pagehide can close the page before an asynchronous write completes.
   localStorage.setItem(prefix + id, JSON.stringify(position))
   if (!navigator.onLine) return position
