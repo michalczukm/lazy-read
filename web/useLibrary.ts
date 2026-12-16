@@ -37,6 +37,7 @@ export function useLibrary() {
     if (!current || current.expiresAt <= Date.now()) return clear()
     setLibrary(current)
     setCopies({})
+    if (import.meta.env.DEV) return
     try {
       const [ready, state] = await Promise.all([
         shellReady(),
@@ -70,8 +71,17 @@ export function useLibrary() {
 
   useEffect(() => {
     void refresh()
+    function resume() {
+      if (!document.hidden) void refresh()
+    }
     window.addEventListener('offline', refresh)
-    return () => window.removeEventListener('offline', refresh)
+    window.addEventListener('online', refresh)
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      window.removeEventListener('offline', refresh)
+      window.removeEventListener('online', refresh)
+      document.removeEventListener('visibilitychange', resume)
+    }
   }, [])
 
   useEffect(() => {

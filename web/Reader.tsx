@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Archive, ArrowLeft, ArrowUpRight } from 'lucide-react'
 import type { Article, Reading, Progress } from '../shared'
 import { openReading } from './offline'
-import { ApiError, messageFor } from './api'
+import { api, ApiError, messageFor } from './api'
 import { articleName } from './ArticleActions'
 import { TextSetting } from './TextSettings'
 import { useReadingPosition } from './useReadingPosition'
@@ -10,13 +10,14 @@ import './reader.css'
 
 type ReaderProps = {
   appearance: ReactNode
+  offline: boolean
   article: Article
   refresh: () => Promise<void>
   back: () => void
   signedOut: () => void
 }
 
-export function Reader({ article, back, signedOut, appearance, refresh }: ReaderProps) {
+export function Reader({ article, back, signedOut, appearance, refresh, offline }: ReaderProps) {
   const [archiving, setArchiving] = useState(false)
   const [archiveError, setArchiveError] = useState('')
   async function archive() {
@@ -101,7 +102,7 @@ export function Reader({ article, back, signedOut, appearance, refresh }: Reader
       ) : <p role="status">Opening article…</p>}
       {reading && !article.archived && (
         <footer>
-          <button className="lazy-button" disabled={archiving} onClick={archive}>
+          <button className="lazy-button" disabled={archiving || offline} onClick={archive}>
             <Archive size={18} aria-hidden="true" /> Archive article
           </button>
           {archiveError && <p className="lazy-error" role="alert">{archiveError}</p>}
