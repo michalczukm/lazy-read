@@ -1,6 +1,6 @@
-import { extract } from "./extract";
 import { deleteImages, saveImages } from "./images";
-import type { Article } from "../shared";
+import { extract } from "./extract";
+import type { Article, Progress } from "../shared";
 import { publicUrl } from "./url";
 
 // Workers can interrupt waitUntil after 30 seconds.
@@ -9,11 +9,13 @@ const stalled = "(status = 'preparing' AND startedAt <= ?)";
 
 export async function listArticles(db: D1Database): Promise<Article[]> {
   const { results } = await db.prepare(`
-    SELECT id, url, title, archived, createdAt, minutes,
+    SELECT id, url, title, archived, createdAt, minutes, paragraph, progressVersion,
         CASE WHEN ${stalled} THEN 'failed' ELSE status END AS status
     FROM articles ORDER BY position DESC
-  `).bind(Date.now() - attemptLifetime).all<Omit<Article, "archived"> & { archived: number }>();
-  return results.map(article => ({ ...article, archived: Boolean(article.archived) }));
+  `).bind(Date.now() - attemptLifetime).all<Omit<Article, "archived" | "progress"> & { archived: number, paragraph: number, progressVersion: number }>();
+  return results.map(({ paragraph, progressVersion, ...article }) => ({
+    ...article, archived: Boolean(article.archived), progress: { paragraph, version: progressVersion },
+  }));
 }
 
 function normalizedUrl(original: URL) {
@@ -59,9 +61,11 @@ export async function retryArticle(env: Env, id: string, ctx: ExecutionContext) 
 }
 
 export async function readArticle(db: D1Database, id: string) {
-  const reading = await db.prepare("SELECT reader FROM articles WHERE id = ?")
-    .bind(id).first<string>("reader");
-  return reading && { images: [], ...JSON.parse(reading) };
+  const row = await db.prepare("SELECT reader, paragraph, progressVersion AS version FROM articles WHERE id = ? AND status = 'ready'")
+    .bind(id).first<Progress & { reader: string }>();
+  if (!row) return null;
+  const { reader, ...progress } = row;
+  return { images: [], ...JSON.parse(reader), progress };
 }
 
 async function prepare(env: Env, id: string, url: string, startedAt: number) {

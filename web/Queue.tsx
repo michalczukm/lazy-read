@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Ellipsis, Link2, Plus, Search } from 'lucide-react'
 import Fuse from 'fuse.js/basic'
 import type { Article } from '../shared'
@@ -13,12 +13,13 @@ function fold(text: string) {
 }
 
 type QueueProps = {
+  appearance: ReactNode
   articles: Article[]
   refresh: () => Promise<void>
   signedOut: () => void
 }
 
-export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
+export function Queue({ articles: library, refresh, signedOut, appearance }: QueueProps) {
   const [archived, setArchived] = useState(false)
   const [query, setQuery] = useState<string>()
   const searchField = useRef<HTMLInputElement>(null)
@@ -41,6 +42,18 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
 
   const [reading, setReading] = useState<string>()
   const current = library.find(article => article.id === reading)
+  const previous = useRef<{ id: string, y: number }>(null)
+  function open(id: string) {
+    previous.current = { id, y: window.scrollY }
+    setReading(id)
+  }
+  useLayoutEffect(() => {
+    if (current || !previous.current) return
+    const { id, y } = previous.current
+    previous.current = null
+    window.scrollTo(0, y)
+    document.getElementById(id)?.focus({ preventScroll: true })
+  }, [current])
   useEffect(() => {
     if (!library.some(article => article.status === 'preparing')) return
     const timer = window.setTimeout(refresh, 1200)
@@ -48,7 +61,7 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
   }, [library, refresh])
 
   if (current) {
-    return <Reader article={current} back={() => setReading(undefined)} signedOut={signedOut} />
+    return <Reader article={current} refresh={refresh} appearance={appearance} back={() => setReading(undefined)} signedOut={signedOut} />
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -152,7 +165,7 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
         <ol className="articles">
           {articles.map((article, index) => (
             <li key={article.id}>
-              <ArticleLink article={article} open={setReading} refresh={refresh} signedOut={signedOut} />
+              <ArticleLink article={article} open={open} refresh={refresh} signedOut={signedOut} />
               {searching && <span className="lazy-note">{article.archived ? 'Archive' : 'Queue'}</span>}
               <button className="lazy-button lazy-button--icon"
                 aria-label={`Actions for ${articleName(article)}`}

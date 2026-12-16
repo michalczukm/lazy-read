@@ -1,0 +1,18 @@
+import type { Progress } from "../shared";
+
+export async function saveProgress(db: D1Database, id: string, body: Record<string, unknown>) {
+  const { base, paragraph } = body;
+  if (![base, paragraph].every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)) return "invalid";
+  const [, result] = await db.batch<Progress>([
+    db.prepare(`
+      UPDATE articles SET paragraph = ?1, progressVersion = progressVersion + 1,
+        rewindBase = CASE WHEN ?1 < paragraph THEN ?2 ELSE rewindBase END
+      WHERE id = ?3 AND status = 'ready' AND paragraph != ?1
+        AND (progressVersion = ?2 OR (?2 BETWEEN rewindBase AND progressVersion AND paragraph < ?1))
+    `).bind(paragraph, base, id),
+    db.prepare(`
+      SELECT paragraph, progressVersion AS version FROM articles WHERE id = ? AND status = 'ready'
+    `).bind(id),
+  ]);
+  return result.results[0];
+}

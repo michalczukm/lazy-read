@@ -1,3 +1,4 @@
+import '@lazy/theme'
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -14,10 +15,9 @@ import { api, ApiError, messageFor } from './api'
 import { Queue } from './Queue'
 import { Settings } from './Settings'
 import { Landscape } from './Landscape'
-import '@lazy/theme'
 import './style.css'
 
-function Appearance() {
+function useAppearance() {
   const [dark, setDark] = useState(
     () => localStorage.getItem('appearance') === 'dark',
   )
@@ -112,6 +112,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
 }
 
 function App() {
+  const appearance = useAppearance()
   const [library, setLibrary] = useState<Library | null>()
   const [error, setError] = useState('')
   const [signingOut, setSigningOut] = useState(false)
@@ -180,7 +181,7 @@ function App() {
           lazy-read<span>.</span>
         </div>
         <div className="actions">
-          <Appearance />
+          {appearance}
           {library && <Settings signedOut={clear} />}
           {library && (
             <button
@@ -206,6 +207,7 @@ function App() {
         !error && <main role="status">Opening library…</main>
       ) : library ? (
         <Queue
+          appearance={appearance}
           articles={library.articles}
           refresh={refresh}
           signedOut={clear}

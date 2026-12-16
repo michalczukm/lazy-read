@@ -1,4 +1,5 @@
 .reader {
+  overflow-anchor: none;
   margin-top: 0.5rem;
 }
 .reader nav {
@@ -9,11 +10,10 @@
 }
 .reader nav .lazy-button {
   padding-inline: 0;
+  text-decoration: none;
 }
 .reader article {
   margin: auto;
-  font-size: 1.125rem;
-  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .reader .lazy-note {
@@ -53,4 +53,56 @@
 .prose img {
   max-width: 100%;
   height: auto;
+}
+#root:has(.reader) > .lazy-header {
+  display: none;
+}
+#root:has(.reader) {
+  padding-top: 0;
+}
+.reader nav {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--lazy-color-bg);
+  padding-block: max(0.5rem, env(safe-area-inset-top)) 0.5rem;
+  border-bottom: 1px solid var(--lazy-color-line);
+  transition: transform var(--lazy-duration-state) ease-out;
+  align-items: center;
+}
+.reader nav button:first-child {
+  margin-right: auto;
+}
+.reader nav.tucked:not(:has(:focus-visible)) {
+  transform: translateY(-100%);
+}
+.text-settings {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  background: var(--lazy-color-surface);
+  border: 1px solid var(--lazy-color-line);
+  border-radius: var(--lazy-radius-control);
+  max-width: 100%;
+  padding: 0.5rem;
+  box-shadow: 0 0.5rem 1.5rem #0001;
+}
+.text-setting {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.text-setting span {
+  flex: 1;
+  margin-left: 0.5rem;
+}
+.text-setting + .text-setting {
+  border-top: 1px solid var(--lazy-color-line);
+}
+
+.reader footer {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  text-align: center;
+  border-top: 1px solid var(--lazy-color-line);
 }

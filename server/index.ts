@@ -1,3 +1,4 @@
+import { saveProgress } from "./progress";
 import { listArticles, readArticle, retryArticle, saveArticle } from "./articles";
 import { readImage } from "./images";
 import { organize } from "./organize";
@@ -92,6 +93,14 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
   }
   if (route === "GET /api/library") {
     return Response.json({ articles: await listArticles(env.DB), expiresAt: owner.expiresAt });
+  }
+  const progress = /^POST \/api\/articles\/([^/]+)\/progress$/.exec(route);
+  if (progress) {
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const saved = await saveProgress(env.DB, progress[1], body);
+    if (saved === "invalid") return error(400, "Invalid reading progress.");
+    return saved ? Response.json(saved) : error(404, "Reader view unavailable.");
   }
   const retry = /^POST \/api\/articles\/([^/]+)\/retry$/.exec(route);
   if (retry) {

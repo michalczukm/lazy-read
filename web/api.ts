@@ -10,9 +10,11 @@ export class ApiError extends Error {
 export async function api<T = { ok: true }>(
   path: string,
   body?: object,
+  keepalive = false,
 ): Promise<T> {
   const response = await fetch('/api/' + path, {
     cache: 'no-store',
+    keepalive,
     ...(body && {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
