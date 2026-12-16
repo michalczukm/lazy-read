@@ -1,23 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import './article-view.css'
 
-export function ArticleView({ url, frameBlocked }: { url: string, frameBlocked: boolean }) {
+export function ArticleView({ url, frameBlocked, offline }: { url: string, frameBlocked: boolean, offline: boolean }) {
   const [original, setOriginal] = useState(false)
-  const [offline, setOffline] = useState(!navigator.onLine)
   const dialog = useRef<HTMLDialogElement>(null)
   const { hostname: domain, origin } = new URL(url)
   const direct = frameBlocked || origin === location.origin
 
-  useEffect(() => {
-    const update = () => setOffline(!navigator.onLine)
-    window.addEventListener('online', update)
-    window.addEventListener('offline', update)
-    return () => {
-      window.removeEventListener('online', update)
-      window.removeEventListener('offline', update)
-    }
-  }, [])
   useLayoutEffect(() => {
     if (!original) return
     if (direct && !offline) dialog.current?.close()

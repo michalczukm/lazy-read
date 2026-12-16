@@ -12,12 +12,13 @@ type ActionsProps = {
   articles: Article[]
   index: number
   canMove: boolean
+  offline: boolean
   refresh: () => Promise<void>
   signedOut: () => void
   close: () => void
 }
 
-export function ArticleActions({ articles, index, canMove, refresh, signedOut, close }: ActionsProps) {
+export function ArticleActions({ articles, index, canMove, refresh, signedOut, close, offline }: ActionsProps) {
   const article = articles[index]
   const dialog = useRef<HTMLDialogElement>(null)
   const [confirming, setConfirming] = useState(false)
@@ -34,6 +35,7 @@ export function ArticleActions({ articles, index, canMove, refresh, signedOut, c
   }, [confirming])
 
   async function change(action: string, neighbor?: string) {
+    if (offline) return setError('Connect to the internet to make changes.')
     setBusy(true)
     try {
       await api('organize', {

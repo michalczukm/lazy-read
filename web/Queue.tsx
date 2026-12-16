@@ -58,7 +58,6 @@ export function Queue({ articles: library, refresh, signedOut, appearance, offli
     document.getElementById(id)?.focus({ preventScroll: true })
   }, [current])
   useEffect(() => {
-    if (offline) select(undefined)
     if (offline || !library.some(article => article.status === 'preparing')) return
     const timer = window.setTimeout(refresh, 1200)
     return () => window.clearTimeout(timer)
@@ -174,7 +173,6 @@ export function Queue({ articles: library, refresh, signedOut, appearance, offli
               {searching && <span className="lazy-note">{article.archived ? 'Archive' : 'Queue'}</span>}
               <button className="lazy-button lazy-button--icon"
                 aria-label={`Actions for ${articleName(article)}`}
-                disabled={offline}
                 aria-haspopup="dialog"
                 onClick={() => {
                   setSaved(false)
@@ -204,7 +202,7 @@ export function Queue({ articles: library, refresh, signedOut, appearance, offli
         </section>
       )}
       {selection && (
-        <ArticleActions {...selection} canMove={!searching} refresh={refresh}
+        <ArticleActions offline={offline} {...selection} canMove={!searching} refresh={refresh}
           signedOut={signedOut} close={() => select(undefined)} />
       )}
     </main>

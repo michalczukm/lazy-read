@@ -76,7 +76,7 @@ export function Reader({ article, back, signedOut, appearance, refresh, offline 
         <button className="lazy-button lazy-button--text back" onClick={back} aria-label="Back">
           <ArrowLeft size={21} aria-hidden="true" /> <span>Back</span>
         </button>
-        <ArticleView url={article.url} frameBlocked={reading?.frameBlocked ?? true} />
+        <ArticleView offline={offline} url={article.url} frameBlocked={reading?.frameBlocked ?? true} />
         <button className="lazy-button lazy-button--icon" aria-label="Text settings"
           aria-expanded={settings} onClick={() => setSettings(!settings)}>Aa</button>
         {appearance}

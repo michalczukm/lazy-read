@@ -44,7 +44,7 @@ export function ArticleLink({ article, open, refresh, signedOut, offline, availa
   }
   return (
     <div className="unprepared">
-      <a className="article-link" href={offline ? undefined : article.url} target="_blank" rel="noopener noreferrer">
+      <a className="article-link" href={article.url} aria-disabled={offline} onClick={event => { if (offline) event.preventDefault() }} target="_blank" rel="noopener noreferrer">
         <strong>{name}</strong>
         <span className="lazy-note">
           {article.status === 'preparing' ? 'Preparing…' : 'Reader unavailable'} ·{' '}
