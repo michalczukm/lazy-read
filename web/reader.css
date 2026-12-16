@@ -1,4 +1,5 @@
 .reader {
+  overflow-anchor: none;
   margin-top: 0.5rem;
 }
 .reader nav {
@@ -78,4 +79,27 @@
 }
 .reader nav.tucked:not(:has(:focus-visible)) {
   transform: translateY(-100%);
+}
+.text-settings {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  background: var(--lazy-color-surface);
+  border: 1px solid var(--lazy-color-line);
+  border-radius: var(--lazy-radius-control);
+  max-width: 100%;
+  padding: 0.5rem;
+  box-shadow: 0 0.5rem 1.5rem #0001;
+}
+.text-setting {
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.text-setting span {
+  flex: 1;
+  margin-left: 0.5rem;
+}
+.text-setting + .text-setting {
+  border-top: 1px solid var(--lazy-color-line);
 }

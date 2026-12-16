@@ -1,8 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowUpRight } from 'lucide-react'
-import type { Article, Reading } from '../shared'
+import type { Article, Reading, Progress } from '../shared'
 import { api, ApiError, messageFor } from './api'
 import { articleName } from './ArticleActions'
+import { TextSetting } from './TextSettings'
+import { useReadingPosition } from './useReadingPosition'
 import './reader.css'
 
 type ReaderProps = {
@@ -14,18 +16,25 @@ type ReaderProps = {
 
 export function Reader({ article, back, signedOut, appearance }: ReaderProps) {
   const [hidden, setHidden] = useState(false)
+  const [settings, setSettings] = useState(false)
+  const [size, setSize] = useState(() => Number(localStorage.getItem('textSize')) || 110)
+  const [spacing, setSpacing] = useState(() => Number(localStorage.getItem('spacing')) || 160)
+  const [reading, setReading] = useState<Reading & { progress: Progress }>()
+  const prose = useReadingPosition(article.id, reading?.progress, setHidden)
+  const markup = useMemo(() => ({ __html: reading?.html || '' }), [reading])
   useEffect(() => {
-    function hide() { setHidden(window.scrollY > 0) }
-    window.addEventListener('scroll', hide)
-    return () => window.removeEventListener('scroll', hide)
-  }, [])
-  const [reading, setReading] = useState<Reading>()
+    localStorage.setItem('textSize', String(size))
+    localStorage.setItem('spacing', String(spacing))
+  }, [size, spacing])
+  useEffect(() => {
+    if (hidden) setSettings(false)
+  }, [hidden])
   const [error, setError] = useState('')
 
   useEffect(() => {
     let closed = false
     window.scrollTo(0, 0)
-    api<Reading>('articles/' + article.id).then(result => {
+    api<Reading & { progress: Progress }>('articles/' + article.id).then(result => {
       if (!closed) setReading(result)
     }).catch(error => {
       if (closed) return
@@ -41,21 +50,29 @@ export function Reader({ article, back, signedOut, appearance }: ReaderProps) {
         <button className="lazy-button lazy-button--text" onClick={back}>
           <ArrowLeft size={18} aria-hidden="true" /> Back
         </button>
+        <button className="lazy-button lazy-button--icon" aria-label="Text settings"
+          aria-expanded={settings} onClick={() => setSettings(!settings)}>Aa</button>
         {appearance}
         <a className="lazy-button lazy-button--text" href={article.url} target="_blank" rel="noopener noreferrer">
           Original <ArrowUpRight size={18} aria-hidden="true" />
         </a>
+        {settings && (
+          <section className="text-settings" aria-label="Text settings">
+            <TextSetting label="Text size" value={size} min={90} max={190} change={setSize} />
+            <TextSetting label="Line spacing" value={spacing} min={120} max={220} change={setSpacing} />
+          </section>
+        )}
       </nav>
       {error ? <p className="lazy-error" role="alert">{error}</p> : reading ? (
         <article onClick={event => {
           if (!(event.target as Element).closest('a') && !window.getSelection()?.toString()) setHidden(false)
-        }} className="lazy-prose" lang={reading.language || undefined} dir="auto">
+        }} style={{ fontSize: size + '%', lineHeight: spacing / 100 }} className="lazy-prose" lang={reading.language || undefined} dir="auto">
           <h1>{articleName(article)}</h1>
           <p className="lazy-note">
             {reading.byline && reading.byline + ' · '}
             {new URL(article.url).hostname} · {article.minutes} min read
           </p>
-          <div className="prose" dangerouslySetInnerHTML={{ __html: reading.html }} />
+          <div ref={prose} className="prose" dangerouslySetInnerHTML={markup} />
         </article>
       ) : <p role="status">Opening article…</p>}
     </main>

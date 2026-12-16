@@ -1,3 +1,4 @@
+import '@lazy/theme'
 import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -14,7 +15,6 @@ import { api, ApiError, messageFor } from './api'
 import { Queue } from './Queue'
 import { Settings } from './Settings'
 import { Landscape } from './Landscape'
-import '@lazy/theme'
 import './style.css'
 
 function useAppearance() {
