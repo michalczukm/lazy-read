@@ -58,6 +58,32 @@ test('unsafe destinations, oversized files and disguised HTML keep only the alte
   ))
 })
 
+test('truncated image containers leave alt text while a real JPEG is still readable', async t => {
+  const jpeg = Buffer.from(
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJVAA//Z',
+    'base64',
+  )
+  const media = {
+    jpeg: Buffer.concat([jpeg.subarray(0, 19), jpeg.subarray(-2)]),
+    png: Buffer.concat([diagram.subarray(0, 16), diagram.subarray(-12)]),
+    gif: Buffer.from('GIF89a............not an image;'),
+    webp: Buffer.from('RIFF....WEBPVP8Lonly a header'),
+    valid: jpeg,
+  }
+  const pictures = Object.keys(media).map(name => `<figure><img src="/${name}" alt="Figure ${name}"></figure>`).join('')
+  const owner = await login(await setup(t, publisher(({ pathname }) => {
+    if (pathname === '/reading') return html(page('Gallery', `<p>Views of the city.</p>${pictures}`))
+    const name = pathname.slice(1)
+    return new Response(media[name], { headers: { 'content-type': 'image/' + (name === 'valid' ? 'jpeg' : name) } })
+  })))
+  await owner.post('/api/articles', { url })
+  const article = await prepared(owner, url)
+  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  assert.equal(reading.images.length, 1)
+  assert.match(reading.html, /Figure jpeg.*Figure png.*Figure gif.*Figure webp.*alt="Figure valid"/s)
+  assert.deepEqual(Buffer.from(await (await owner.get(reading.images[0])).arrayBuffer()), jpeg)
+})
+
 test('long galleries have a request budget and repeated images share one private copy', async t => {
   const sources = ['/first', '/first', ...Array.from({ length: 10 }, (_, i) => '/image-' + i)]
   const gallery = sources.map(src => `<figure><img alt="Illustration ${src}" src="${src}"></figure>`).join('')

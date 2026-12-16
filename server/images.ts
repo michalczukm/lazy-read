@@ -3,14 +3,35 @@ import { fetchRemote } from "./remote";
 
 export const maxImages = 8;
 
+function jpeg(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  if (view.getUint16(0) !== 0xffd8 || view.getUint16(bytes.length - 2) !== 0xffd9) return false;
+  let frame = false;
+  for (let offset = 2; offset + 4 < bytes.length;) {
+    if (bytes[offset++] !== 0xff) return false;
+    while (bytes[offset] === 0xff) offset++;
+    const marker = bytes[offset++];
+    if (offset + 2 > bytes.length) return false;
+    const size = view.getUint16(offset);
+    if (size < 2 || offset + size >= bytes.length - 2) return false;
+    if (marker >= 0xc0 && marker <= 0xc2) {
+      frame = size >= 11 && view.getUint16(offset + 3) > 0 && view.getUint16(offset + 5) > 0;
+    }
+    if (marker === 0xda) return frame && size >= 8;
+    offset += size;
+  }
+  return false;
+}
+
 const signatures: Record<string, (bytes: Uint8Array) => boolean> = {
-  "image/png": bytes => String.fromCharCode(...bytes.subarray(0, 8)) === "\x89PNG\r\n\x1a\n" &&
+  "image/png": bytes => bytes.length > 57 && String.fromCharCode(...bytes.subarray(0, 8)) === "\x89PNG\r\n\x1a\n" &&
     String.fromCharCode(...bytes.subarray(12, 16)) === "IHDR" &&
     String.fromCharCode(...bytes.subarray(-8, -4)) === "IEND",
-  "image/jpeg": bytes => bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff &&
-    bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9,
-  "image/webp": bytes => /^RIFF[\s\S]{4}WEBPVP8[ LX]$/.test(String.fromCharCode(...bytes.subarray(0, 16))),
-  "image/gif": bytes => /^GIF8[79]a$/.test(String.fromCharCode(...bytes.subarray(0, 6))) && bytes.at(-1) === 0x3b,
+  "image/jpeg": jpeg,
+  "image/webp": bytes => /^RIFF[\s\S]{4}WEBPVP8[ LX]$/.test(String.fromCharCode(...bytes.subarray(0, 16))) &&
+    new DataView(bytes.buffer, bytes.byteOffset, bytes.length).getUint32(4, true) === bytes.length - 8,
+  "image/gif": bytes => /^GIF8[79]a$/.test(String.fromCharCode(...bytes.subarray(0, 6))) &&
+    bytes.includes(0x2c, 13) && bytes.at(-1) === 0x3b,
 };
 
 export async function saveImages(bucket: R2Bucket, id: string, startedAt: number, reading: Reading, urls: string[]) {
