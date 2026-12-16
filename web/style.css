@@ -1,0 +1,159 @@
+#root {
+  max-inline-size: 46rem;
+  margin: auto;
+  padding: max(1rem, env(safe-area-inset-top))
+    max(1.25rem, env(safe-area-inset-right))
+    max(3rem, env(safe-area-inset-bottom))
+    max(1.25rem, env(safe-area-inset-left));
+}
+.lazy-header {
+  gap: 0.25rem;
+  padding-bottom: 0.75rem;
+}
+.lazy-wordmark {
+  font-size: 1.65rem;
+}
+.lazy-wordmark svg {
+  margin-right: 0.55rem;
+  color: var(--lazy-color-accent);
+}
+.actions,
+.entry,
+.original,
+.alert {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.actions {
+  margin-left: auto;
+}
+.lazy-button--icon,
+.sign-out {
+  background: transparent;
+  border-color: transparent;
+  color: var(--lazy-color-muted);
+}
+.sign-out {
+  padding-inline: 0.4rem;
+}
+.lazy-button--icon > svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+.alert {
+  margin-top: 1rem;
+  justify-content: space-between;
+}
+main {
+  margin-top: clamp(2rem, 6vh, 4rem);
+}
+h1,
+h2 {
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+h1 {
+  font-size: 2.25rem;
+}
+h2 {
+  font-size: 1.5rem;
+}
+.sign-in,
+.empty {
+  margin: clamp(2rem, 9vh, 6rem) auto 0;
+  text-align: center;
+}
+.sign-in {
+  max-width: 22rem;
+}
+.landscape {
+  display: block;
+  margin: 0 auto 1.75rem;
+  width: min(78%, 16rem);
+}
+.sign-in > p,
+.empty > p {
+  color: var(--lazy-color-muted);
+  margin-top: 0.5rem;
+}
+.sign-in form {
+  margin-top: 2rem;
+  text-align: left;
+}
+.sign-in .lazy-button--primary {
+  margin-top: 0.75rem;
+}
+.field {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+}
+.field input {
+  min-height: var(--lazy-control-size-primary);
+}
+.sign-in input {
+  padding-right: 3.5rem;
+}
+.field button {
+  position: absolute;
+  right: 0.25rem;
+  top: calc(50% - 1.5rem);
+}
+.composer {
+  margin: 1.75rem 0;
+}
+.composer .field svg {
+  position: absolute;
+  left: 1rem;
+  top: calc(50% - 10px);
+  color: var(--lazy-color-muted);
+  pointer-events: none;
+}
+.composer input {
+  padding-left: 2.75rem;
+}
+.composer button {
+  padding-inline: 1rem;
+}
+.articles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--lazy-color-line);
+}
+.articles a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1.25rem 0.25rem;
+  border-bottom: 1px solid var(--lazy-color-line);
+  text-decoration: none;
+}
+.articles a:hover {
+  background: var(--lazy-color-soft);
+}
+.articles strong {
+  display: block;
+  color: var(--lazy-color-ink);
+  overflow-wrap: anywhere;
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 1.3;
+  margin-bottom: 0.25rem;
+}
+.original {
+  font-weight: 600;
+  gap: 0.2rem;
+}
+@media (max-width: 22rem) {
+  .entry {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .sign-out svg {
+    display: none;
+  }
+}
