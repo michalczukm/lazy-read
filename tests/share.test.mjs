@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { setup } from './harness.mjs'
+import { beforeRateLimitBurst, jsonPost, login } from './client.mjs'
+
+const keyPath = '/api/shortcut/key'
+const revokePath = '/api/shortcut/revoke'
+
+async function issue(owner) {
+  const response = await owner.post(keyPath)
+  assert.equal(response.status, 200)
+  assert.match(response.headers.get('cache-control'), /no-store/)
+  const { key } = await response.json()
+  assert.ok(typeof key === 'string' && key.length >= 32)
+  return key
+}
+
+test('the owner can issue a Shortcut key and later see only its status', async t => {
+  const owner = await login(await setup(t))
+  const status = async () => (await owner.get(keyPath)).json()
+  assert.deepEqual(await status(), { active: false })
+  await issue(owner)
+  assert.deepEqual(await status(), { active: true })
+  assert.equal((await owner.post(revokePath)).status, 200)
+  assert.deepEqual(await status(), { active: false })
+})
+
+function share(app, key, url) {
+  return app.request('/api/shortcut', {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+    body: JSON.stringify({ url }),
+  })
+}
+
+test('sharing after sign-out gives the same acknowledgement for a new or repeated save until revoked', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const key = await issue(owner)
+  await owner.post('/api/logout')
+  const url = 'https://example.com/article'
+  const first = await share(app, key, url)
+  assert.equal(first.status, 200)
+  assert.equal(first.headers.get('set-cookie'), null)
+  assert.deepEqual(await first.json(), { ok: true })
+
+  const second = await login(app)
+  const next = 'https://example.com/next'
+  await second.post('/api/articles', { url: next })
+  const repeat = await share(app, key, url + '?utm_source=safari')
+  assert.equal(repeat.status, 200)
+  assert.deepEqual(await repeat.json(), { ok: true })
+  await second.post(revokePath)
+  const revoked = await share(app, key, 'https://example.com/blocked')
+  assert.equal(revoked.status, 401)
+  assert.match((await revoked.json()).error, /key/i)
+  assert.deepEqual((await second.library()).articles.map(a => a.url), [next, url])
+})
+
+test('repeated Shortcut attempts are limited independently of browser login', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const key = await issue(owner)
+  const url = 'https://example.com/article'
+  await beforeRateLimitBurst()
+  for (let attempt = 0; attempt < 5; attempt++) {
+    assert.equal((await share(app, 'wrong', url)).status, 401)
+  }
+  assert.equal((await share(app, key, url)).status, 429)
+  assert.deepEqual((await (await login(app)).library()).articles, [])
+})
+
+test('only HTTPS Shortcut saves accept the key and no browser cookie can substitute for it', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const key = await issue(owner)
+  const url = 'https://example.com/one'
+  const headers = { authorization: 'Bearer ' + key }
+  const save = jsonPost({ url })
+  Object.assign(save.headers, headers)
+  for (const path of ['/api/library', keyPath]) {
+    assert.equal((await app.request(path, { headers })).status, 401)
+  }
+  for (const path of ['/api/articles', '/api/logout', keyPath, revokePath,
+    '/api/articles/1/archive', '/api/articles/1/delete', '/api/articles/1/move']) {
+    assert.equal((await app.request(path, save)).status, 401)
+  }
+  for (const path of [keyPath, revokePath]) {
+    const crossSite = jsonPost({}, owner.cookie)
+    crossSite.headers.origin = 'https://elsewhere.test'
+    assert.equal((await app.request(path, crossSite)).status, 403)
+  }
+  assert.equal((await owner.post('/api/shortcut', { url })).status, 401)
+  delete save.headers.origin
+  assert.equal((await app.request('http://reader.test/api/shortcut', save)).status, 403)
+  assert.deepEqual((await owner.library()).articles, [])
+})
+
+test('the Shortcut cannot confirm ambiguous, unsafe or uncommitted links', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const key = await issue(owner)
+  const url = 'https://example.com/article'
+  for (const invalid of [[url, url], url + '\n' + url, 'https://localhost']) {
+    const response = await share(app, key, invalid)
+    assert.equal(response.status, 400)
+    assert.match((await response.json()).error, /one public HTTPS/i)
+  }
+  await app.failSaves()
+  const response = await share(app, key, url)
+  assert.equal(response.status, 503)
+  assert.equal((await response.json()).ok, undefined)
+  assert.deepEqual((await owner.library()).articles, [])
+})

@@ -1,0 +1,69 @@
+.settings {
+  width: min(26rem, 100% - 2rem);
+  margin: auto;
+  max-height: calc(100dvh - 2rem);
+  padding: 1.25rem;
+  color: var(--lazy-color-ink);
+  background: var(--lazy-color-surface);
+  border: 1px solid var(--lazy-color-line);
+  border-radius: 1rem;
+  overflow-wrap: anywhere;
+}
+.settings::backdrop {
+  background: rgb(12 22 17 / 44%);
+}
+.settings[open] {
+  display: grid;
+  gap: 0.875rem;
+}
+.settings-title,
+.settings h3 {
+  display: flex;
+  gap: 0.625rem;
+  align-items: center;
+}
+.settings-title {
+  margin-top: -0.5rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--lazy-color-line);
+  justify-content: space-between;
+}
+.settings h3 svg,
+.settings summary {
+  color: var(--lazy-color-accent);
+}
+.settings summary {
+  cursor: pointer;
+  padding-block: 0.75rem;
+  font-weight: 600;
+}
+.settings ol {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+.settings li + li {
+  margin-top: 0.75rem;
+}
+.settings textarea {
+  font-family: monospace;
+  resize: none;
+  word-break: break-all;
+}
+@media (max-width: 26rem) {
+  .lazy-header .actions {
+    gap: 0;
+  }
+  .lazy-header .lazy-wordmark {
+    font-size: 1.4rem;
+  }
+}
+@media (max-width: 24rem) {
+  .lazy-header .sign-out svg {
+    display: none;
+  }
+}
+@media (max-width: 22rem) {
+  .lazy-header .lazy-wordmark svg {
+    display: none;
+  }
+}

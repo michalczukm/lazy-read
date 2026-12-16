@@ -12,6 +12,7 @@ import {
 import type { Library } from '../shared'
 import { api, ApiError, messageFor } from './api'
 import { Queue } from './Queue'
+import { Settings } from './Settings'
 import { Landscape } from './Landscape'
 import '@lazy/theme'
 import './style.css'
@@ -180,6 +181,7 @@ function App() {
         </div>
         <div className="actions">
           <Appearance />
+          {library && <Settings signedOut={clear} />}
           {library && (
             <button
               className="lazy-button sign-out"
