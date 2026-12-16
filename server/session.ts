@@ -9,11 +9,13 @@ function cookie(value: string, seconds: number) {
   return `${cookieName}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${seconds}`;
 }
 
+export async function validPassword(env: Env, password: unknown) {
+  return !!env.OWNER_PASSWORD && typeof password === "string" &&
+    crypto.subtle.timingSafeEqual(await digest(password), await digest(env.OWNER_PASSWORD));
+}
+
 export async function signIn(env: Env, password: unknown) {
-  if (!env.OWNER_PASSWORD || typeof password !== "string") return null;
-  if (!crypto.subtle.timingSafeEqual(await digest(password), await digest(env.OWNER_PASSWORD))) {
-    return null;
-  }
+  if (!await validPassword(env, password)) return null;
   const token = crypto.randomUUID();
   const now = Date.now();
   await env.DB.batch([

@@ -1,3 +1,5 @@
+import { readBody } from "./body";
+import { chatGPTConnection, oauth } from "./oauth";
 import { saveProgress } from "./progress";
 import { listArticles, readArticle, retryArticle, saveArticle } from "./articles";
 import { cleanupImages, readImage } from "./images";
@@ -12,15 +14,10 @@ function error(status: number, message: string) {
 async function readJson(request: Request): Promise<Record<string, unknown> | Response> {
   const invalid = () => error(400, "Send a JSON object.");
   if (!request.body) return invalid();
-  const bytes = new Uint8Array(16 * 1024);
-  let length = 0;
-  for await (const chunk of request.body) {
-    if (length + chunk.length > bytes.length) return error(413, "Request too large.");
-    bytes.set(chunk, length);
-    length += chunk.length;
-  }
+  const text = await readBody(request);
+  if (text instanceof Response) return text;
   try {
-    const body = JSON.parse(new TextDecoder().decode(bytes.subarray(0, length)));
+    const body = JSON.parse(text);
     if (!body || typeof body !== "object" || Array.isArray(body)) return invalid();
     return body;
   } catch {
@@ -30,6 +27,10 @@ async function readJson(request: Request): Promise<Record<string, unknown> | Res
 
 async function route(request: Request, env: Env, ctx: ExecutionContext) {
   const { pathname, origin, protocol } = new URL(request.url);
+  if (pathname === "/mcp" || pathname.startsWith("/oauth/") || pathname.startsWith("/.well-known/")) {
+    if (protocol !== "https:") return error(403, "Use HTTPS to connect ChatGPT.");
+    return oauth(request, env, ctx);
+  }
   if (!pathname.startsWith("/api/")) return error(404, "Not found.");
   const route = request.method + " " + pathname;
   const shortcut = route === "POST /api/shortcut";
@@ -69,6 +70,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     return Response.json({ ok: true });
   }
   if (!owner) return error(401, "Sign in to open your library.");
+  if (route === "GET /api/chatgpt" || route === "POST /api/chatgpt/revoke") {
+    return chatGPTConnection(request, env);
+  }
   if (route === "GET /api/shortcut/key") {
     return Response.json({ active: await shortcutActive(env.DB) });
   }
@@ -126,7 +130,9 @@ export default {
       error(503, "The library is unavailable. Try again.")
     );
     response.headers.set("Cache-Control", "private, no-store");
-    response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+    if (!response.headers.has("Content-Security-Policy")) {
+      response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+    }
     response.headers.set("X-Content-Type-Options", "nosniff");
     return response;
   },

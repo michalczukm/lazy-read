@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { hash, randomBytes } from "node:crypto";
+
+export const clientId = "https://chatgpt.com/oauth/client.json";
+export const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
+export const resource = "https://reader.test/mcp";
+
+export function withChatGPT(outbound = () => new Response(null, { status: 503 })) {
+  return request => request.url === clientId
+    ? Response.json({
+        client_id: clientId,
+        client_name: "ChatGPT",
+        redirect_uris: [redirect],
+        grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "private_key_jwt",
+        token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+        token_endpoint_auth_signing_alg: "RS256",
+        jwks_uri: "https://chatgpt.com/oauth/jwks.json",
+      })
+    : outbound(request);
+}
+
+export function authorization(verifier, overrides = {}) {
+  return "/oauth/authorize?" + new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: redirect,
+    resource,
+    scope: "queue:read articles:save offline_access",
+    code_challenge_method: "S256",
+    code_challenge: hash("sha256", verifier, "base64url"),
+    state: "chatgpt-state",
+    ...overrides,
+  });
+}
+
+export async function consent(app, overrides) {
+  const verifier = randomBytes(32).toString("base64url");
+  const response = await app.request(authorization(verifier, overrides));
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
+  assert.ok(handle);
+  const cookie = response.headers.get("set-cookie").split(";")[0];
+  const decide = (fields, headers) => app.request("/oauth/authorize", {
+    method: "POST",
+    headers: { cookie, origin: "https://reader.test", ...headers },
+    body: new URLSearchParams({ handle, ...fields }),
+    redirect: "manual",
+  });
+  return { verifier, html, headers: response.headers, decide };
+}
+
+export function exchange(app, fields) {
+  return app.request("/oauth/token", {
+    method: "POST",
+    body: new URLSearchParams({ client_id: clientId, resource, ...fields }),
+  });
+}
+
+export async function approve(app, overrides) {
+  const { verifier, decide } = await consent(app, overrides);
+  const approved = await decide({ decision: "approve", password: app.password });
+  assert.equal(approved.status, 302);
+  const callback = new URL(approved.headers.get("location"));
+  assert.equal(callback.origin + callback.pathname, redirect);
+  assert.equal(callback.searchParams.get("iss"), "https://reader.test");
+  assert.equal(callback.searchParams.get("state"), "chatgpt-state");
+  assert.ok(callback.searchParams.has("code"));
+  return {
+    grant_type: "authorization_code",
+    redirect_uri: redirect,
+    code: callback.searchParams.get("code"),
+    code_verifier: verifier,
+  };
+}
+
+export async function authorize(app, overrides) {
+  const response = await exchange(app, await approve(app, overrides));
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("cache-control"), /no-store/);
+  const tokens = await response.json();
+  assert.ok(tokens.access_token);
+  return tokens;
+}

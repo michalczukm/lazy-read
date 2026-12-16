@@ -8,6 +8,7 @@ const password = "browser-fixture";
 const { outputFiles } = await build({
   entryPoints: [entrypoint],
   format: "esm",
+  loader: { ".css": "text" },
   bundle: true,
   write: false,
   external: ["node:*", "cloudflare:*"],
@@ -28,6 +29,7 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
             env: {
               ...env,
               DB: { type: "d1", id: env.DB.name },
+              OAUTH_KV: { type: "kv", id: "lazy-read-oauth" },
               OWNER_PASSWORD: { type: "text", value: password },
             },
             manifest: {
