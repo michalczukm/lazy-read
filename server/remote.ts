@@ -39,8 +39,9 @@ async function resolve(host: string, type: string, signal: AbortSignal) {
   return (Answer || []).filter(record => record.type === 1 || record.type === 28);
 }
 
-export async function fetchRemote(source: string, types: string[], maxBytes: number) {
-  const signal = AbortSignal.timeout(10_000);
+export async function fetchRemote(
+  source: string, types: string[], maxBytes: number, signal = AbortSignal.timeout(10_000),
+) {
   let url = publicUrl(source);
   for (let hop = 0; hop <= 3 && url; hop++) {
     const records = (await Promise.all([

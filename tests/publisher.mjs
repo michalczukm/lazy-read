@@ -57,3 +57,25 @@ export const technical = page('A guide to article parsing', `
   </p>
   <p>Our closing paragraph completes the explanation with a final piece of advice.</p>
 `)
+
+export const diagram = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAyAAAAGQAQAAAAB+XjmZAAAAPklEQVR4nO3BMQEAAADCoPVPbQ0PoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD4NndAAAfVRSv0AAAAASUVORK5CYII=',
+  'base64',
+)
+
+export const illustrated = page('Seasons in the valley', `
+  <p>Early summer brought the first warm days to the valley.</p>
+  <figure><img src="/valley.png" alt="The valley in June">
+    <figcaption>The first day of summer</figcaption></figure>
+  <figure><img src="/missing.png" alt="Snow returns">
+    <figcaption>The last day of autumn</figcaption></figure>
+  <p>By December the snow had returned to the slopes above the village.</p>
+`)
+
+export function illustration(url) {
+  switch (url.pathname) {
+    case '/reading': return html(illustrated)
+    case '/valley.png': return new Response(diagram, { headers: { 'content-type': 'image/png' } })
+    default: return new Response(null, { status: 404 })
+  }
+}
