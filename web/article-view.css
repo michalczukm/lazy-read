@@ -9,7 +9,8 @@
   display: inline-flex;
   justify-content: center;
   align-items: center;
-  min-height: 2.75rem;
+  min-block-size: var(--lazy-control-size);
+  min-inline-size: var(--lazy-control-size);
   padding-inline: clamp(0.35rem, 2vw, 1rem);
   text-decoration: none;
   border: 0;

@@ -28,6 +28,9 @@ try {
   await browser('wait', 'article p')
   assert.equal(await browser('get', 'count', 'nav a[href="' + restricted + '"][target="_blank"]'), '1')
   assert.ok(await evaluate(`document.querySelector('nav').offsetHeight < 90`))
+  const targets = await evaluate(`[...document.querySelectorAll('nav button, nav a')]
+    .map(control => [control.offsetWidth, control.offsetHeight])`)
+  assert.ok(targets.every(([width, height]) => width >= 48 && height >= 48), JSON.stringify(targets))
   await click('Back')
   await click('The river walk')
   await browser('wait', 'article p')
@@ -51,7 +54,7 @@ try {
   assert.equal(await browser('get', 'attr', 'iframe', 'src'), url)
   assert.ok(await evaluate(`document.querySelector('iframe[sandbox]')?.sandbox.length === 0`))
   await click('Reader')
-  assert.equal(await browser('get', 'count', 'iframe'), '0')
+  await browser('wait', '--fn', '!document.querySelector("iframe")')
   assert.equal(await position(), before)
   await browser('network', 'unroute', url)
   await browser('network', 'route', url, '--abort')

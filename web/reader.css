@@ -74,9 +74,8 @@
   margin-inline: auto;
 }
 @media (max-width: 24rem) {
-  .reader nav > .lazy-button {
-    min-inline-size: 2.75rem;
-    inline-size: 2.75rem;
+  .reader nav {
+    margin-inline: -0.5rem;
   }
   .reader nav .back span {
     display: none;
@@ -94,7 +93,6 @@
   border-radius: var(--lazy-radius-control);
   max-width: 100%;
   padding: 0.5rem;
-  box-shadow: 0 0.5rem 1.5rem #0001;
 }
 .text-setting {
   display: flex;
