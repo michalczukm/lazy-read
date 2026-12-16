@@ -15,7 +15,13 @@ On 2026-12-16 I compared [Mozilla Readability](https://github.com/mozilla/readab
 
 Fetch the HTML once per page. For each parser, create a fresh document with linkedom 0.18.15 on Node 24.22.1 and supply the original URL. Use the first article element, falling back to main and then body, as the source for comparison. Count paragraphs longer than 80 characters after collapsing whitespace. Look for each complete paragraph in the extracted text. For Wikipedia allow numbered references with or without brackets. Five paragraphs differed only in citation formatting.
 
-This small sample checks lost prose. It cannot establish completeness across websites or measure usability. Short paragraphs, duplicated text, order, captions, links and code formatting need separate checks. Scripts on the source pages did not run. Parser compatibility, memory and CPU in a Cloudflare Worker remain unverified.
+This small sample checks lost prose. It cannot establish completeness across websites or measure usability. Short paragraphs, duplicated text, order, captions, links and code formatting need separate checks. Scripts on the source pages did not run.
+
+## Local Worker check
+
+The same four URLs were submitted to the Shortcut endpoint of a local Worker using temporary D1 and R2 storage. The test harness forwarded public HTTP requests to the publishers and DNS resolver. All four entries reached reader view. The Worker detected framing restrictions on Apple and WebKit. Chromium displayed all four illustrations from the parsing article at a 390px viewport. The Apple result still included a media contact footer.
+
+To bound each import, the reader currently tries up to eight distinct illustration URLs with a 1.5 MB per-image limit and 6 MB total. The browser decodes accepted images. Missing illustrations can leave only captions or alt text. Production CPU and memory use, live network behavior on Cloudflare and physical iPhone sharing remain unverified.
 
 ## Implications for lazy-read
 
