@@ -10,11 +10,10 @@
 }
 .reader nav .lazy-button {
   padding-inline: 0;
+  text-decoration: none;
 }
 .reader article {
   margin: auto;
-  font-size: 1.125rem;
-  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .reader .lazy-note {
@@ -71,9 +70,6 @@
   transition: transform var(--lazy-duration-state) ease-out;
   align-items: center;
 }
-.reader nav .lazy-button {
-  text-decoration: none;
-}
 .reader nav button:first-child {
   margin-right: auto;
 }
@@ -101,5 +97,12 @@
   margin-left: 0.5rem;
 }
 .text-setting + .text-setting {
+  border-top: 1px solid var(--lazy-color-line);
+}
+
+.reader footer {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  text-align: center;
   border-top: 1px solid var(--lazy-color-line);
 }
