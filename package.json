@@ -1,0 +1,40 @@
+{
+  "name": "lazy-read",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.8.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "cf workers types && tsc -p tsconfig.server.json && tsc -p tsconfig.web.json",
+    "test:serve": "pnpm build && node tests/harness.mjs",
+    "test:browser": "pnpm build && node tests/browser.mjs",
+    "verify": "pnpm typecheck && pnpm test && pnpm test:browser",
+    "db:migrate": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local"
+  },
+  "dependencies": {
+    "@lazy/theme": "github:michalczukm/lazy-theme#4e03501afe2d0df97eceb3545ba1740f30402e4f",
+    "defuddle": "0.19.13",
+    "fuse.js": "7.5.0",
+    "idb": "8.0.4",
+    "linkedom": "0.18.15",
+    "lucide-react": "1.92.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.1.1",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "cf": "1.1.0",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261210.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.4"
+  }
+}
