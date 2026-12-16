@@ -4,9 +4,18 @@ export type Article = {
   title: string
   archived: boolean
   createdAt: number
+  status: 'preparing' | 'ready' | 'failed'
+  minutes: number | null
 }
 
 export type Library = {
   articles: Article[]
   expiresAt: number
+}
+
+export type Reading = {
+  html: string
+  language: string
+  byline: string
+  frameBlocked: boolean
 }

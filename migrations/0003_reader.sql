@@ -1,0 +1,5 @@
+ALTER TABLE articles ADD COLUMN status TEXT NOT NULL DEFAULT 'failed';
+ALTER TABLE articles ADD COLUMN startedAt INTEGER;
+ALTER TABLE articles ADD COLUMN minutes INTEGER;
+ALTER TABLE articles ADD COLUMN reader TEXT;
+ALTER TABLE articles ADD COLUMN imageUrls TEXT;

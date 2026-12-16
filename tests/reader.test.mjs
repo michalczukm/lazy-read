@@ -1,0 +1,165 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { setup } from './harness.mjs'
+import { login } from './client.mjs'
+import { html, page, prepared, publisher, technical } from './publisher.mjs'
+
+const url = 'https://publisher.test/reading'
+
+test('a saved link is available while its short article prepares privately', async t => {
+  const waiting = Promise.withResolvers()
+  t.after(() => waiting.resolve())
+  const app = await setup(t, publisher(async () => {
+    await waiting.promise
+    return html(page('Early spring', '<p>The first swallows have arrived in town.</p>'))
+  }))
+  const owner = await login(app)
+  assert.equal((await owner.post('/api/articles', { url })).status, 200)
+  const [pending] = (await owner.library()).articles
+  assert.equal(pending.url, url)
+  assert.equal(pending.status, 'preparing')
+  waiting.resolve()
+  const article = await prepared(owner, url)
+  assert.equal(article.id, pending.id)
+  assert.equal(article.status, 'ready')
+  assert.equal(article.title, 'Early spring')
+  assert.equal(article.minutes, 1)
+  assert.equal(article.html, undefined)
+  const path = '/api/articles/' + pending.id
+  assert.equal((await app.request(path)).status, 401)
+  const reader = await (await owner.get(path)).json()
+  assert.equal(reader.language, 'en')
+  assert.equal(reader.byline, 'Jo Smith')
+  assert.match(reader.html, /<p>The first swallows have arrived in town\.<\/p>/)
+  assert.doesNotMatch(reader.html, /Early spring|Browse our products/)
+})
+
+test('technical writing retains its structure without executing or loading publisher content', async t => {
+  const owner = await login(await setup(t, publisher(() => html(technical, {
+    'x-frame-options': 'SAMEORIGIN',
+  }))))
+  await owner.post('/api/articles', { url })
+  const article = await prepared(owner, url)
+  assert.equal(article.title, 'A guide to article parsing')
+  const reader = await (await owner.get('/api/articles/' + article.id)).json()
+  assert.equal(reader.frameBlocked, true)
+  assert.match(reader.html, /Our first paragraph.*<h2>Implementation<\/h2>.*Our closing paragraph/s)
+  assert.match(reader.html, /href="https:\/\/publisher.test\/reference"/)
+  assert.match(reader.html, /<code>parse\(\)<\/code>/)
+  assert.match(reader.html, /<ol>.*<li>Read the page<\/li>/s)
+  assert.match(reader.html, /<blockquote>.*A good example/s)
+  assert.match(reader.html, /<pre><code>if \(a &lt; b\) \{\n  return a &amp; 1/)
+  assert.match(reader.html, /<figcaption>Steps in order<\/figcaption>/)
+  assert.match(reader.html, /The parsing stages/)
+  assert.doesNotMatch(reader.html, /Article parsing|<img|<script|<iframe|<svg|javascript:|data:|onclick|onerror|injected|tracking.test|user:pass/)
+})
+
+test('only public destinations receive requests, with no reader credentials, including redirects', async t => {
+  const requests = []
+  const owner = await login(await setup(t, publisher((destination, request) => {
+    requests.push({
+      host: destination.hostname,
+      cookie: request.headers.get('cookie'),
+      auth: request.headers.get('authorization'),
+    })
+    switch (destination.pathname) {
+      case '/private': return Response.redirect('https://private.test/secret')
+      case '/local': return Response.redirect('https://127.0.0.1/admin')
+      case '/loop': return Response.redirect('https://publisher.test/loop')
+      case '/redirect': return Response.redirect('https://final.test/writing')
+      default: return html(technical, { 'content-security-policy': "default-src *; frame-ancestors 'none'" })
+    }
+  }, (host, type) => {
+    if (host === 'private.test') return '10.0.0.5'
+    if (host === 'mixed.test' && type === 28) return 'fd00::1'
+    return '93.184.216.34'
+  })))
+  for (const url of ['https://private.test/secret', 'https://mixed.test/secret',
+    'https://publisher.test/private', 'https://publisher.test/local', 'https://publisher.test/loop']) {
+    await owner.post('/api/articles', { url })
+    const article = await prepared(owner, url)
+    assert.equal(article.status, 'failed', url)
+    assert.equal(article.url, url)
+  }
+  assert.ok(requests.length <= 6)
+  assert.ok(requests.every(item => item.host === 'publisher.test'))
+  const redirect = 'https://publisher.test/redirect'
+  await owner.post('/api/articles', { url: redirect })
+  const article = await prepared(owner, redirect)
+  assert.equal(article.url, redirect)
+  assert.equal(article.status, 'ready')
+  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  assert.match(reading.html, /https:\/\/final.test\/reference/)
+  assert.equal(reading.frameBlocked, true)
+  assert.ok(requests.every(item => item.cookie === null && item.auth === null))
+})
+
+test('access prompts, unsupported responses and oversized pages leave a recoverable original', async t => {
+  const sources = {
+    forbidden: () => new Response(technical, { status: 403 }),
+    unsupported: () => new Response(technical, { headers: { 'content-type': 'text/plain' } }),
+    prompt: () => html(page('Members only', '<p>Sign in to continue reading this article.</p>')),
+    paywall: () => html(page('Private', '<p>This is only the first paragraph.</p><p>Subscribe to keep reading.</p>')),
+    empty: () => html(page('No article', '<form><input type="password"></form>')),
+    oversized: () => html(page('Too big', `<!--${'x'.repeat(2_100_000)}--><p>Just a little text.</p>`)),
+  }
+  const owner = await login(await setup(t, publisher(url => sources[url.pathname.slice(1)]())))
+  for (const name of Object.keys(sources)) {
+    const url = 'https://publisher.test/' + name
+    await owner.post('/api/articles', { url })
+    const article = await prepared(owner, url)
+    assert.equal(article.status, 'failed', name)
+    assert.equal(article.url, url)
+    assert.equal((await owner.get('/api/articles/' + article.id)).status, 404)
+  }
+})
+
+test('retry prepares the same failed link in place without replacing a ready article', async t => {
+  let allowed = false
+  const owner = await login(await setup(t, publisher(() => allowed
+    ? html(technical)
+    : new Response(null, { status: 403 }))))
+  await owner.post('/api/articles', { url })
+  const failed = await prepared(owner, url)
+  assert.equal(failed.status, 'failed')
+  const retry = '/api/articles/' + failed.id + '/retry'
+  await owner.post('/api/articles', { url: 'https://other.test/latest' })
+  allowed = true
+  assert.equal((await owner.post(retry)).status, 200)
+  const ready = await prepared(owner, url)
+  assert.equal(ready.status, 'ready')
+  assert.equal(ready.id, failed.id)
+  assert.equal((await owner.post(retry)).status, 409)
+  assert.deepEqual((await owner.library()).articles.map(a => a.url), ['https://other.test/latest', url])
+})
+
+test('a publisher that repeats a title prefix does not create an extra heading', async t => {
+  const title = 'From Markup to Text: A Guide to Article Parsing'
+  const content = page(title, `<h2>From Markup to Text: ${title}</h2><p>The first paragraph of the article.</p>`)
+  const owner = await login(await setup(t, publisher(() => html(content))))
+  await owner.post('/api/articles', { url })
+  const article = await prepared(owner, url)
+  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  assert.match(reading.html, /The first paragraph/)
+  assert.doesNotMatch(reading.html, /From Markup to Text/)
+})
+
+test('an interrupted preparation becomes retryable after the Worker deadline', async t => {
+  const waiting = Promise.withResolvers()
+  t.after(() => waiting.resolve())
+  let stalled = true
+  const app = await setup(t, publisher(async () => {
+    if (stalled) await waiting.promise
+    return html(technical)
+  }))
+  const owner = await login(app)
+  await owner.post('/api/articles', { url })
+  const [pending] = (await owner.library()).articles
+  const retry = '/api/articles/' + pending.id + '/retry'
+  assert.equal((await owner.post(retry)).status, 409)
+  await app.advance(31_000)
+  stalled = false
+  assert.equal((await owner.library()).articles[0].status, 'failed')
+  assert.equal((await owner.post(retry)).status, 200)
+  assert.equal((await prepared(owner, url)).status, 'ready')
+})

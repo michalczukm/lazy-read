@@ -1,4 +1,4 @@
-import { listArticles, saveArticle } from "./articles";
+import { listArticles, readArticle, retryArticle, saveArticle } from "./articles";
 import { session, signIn, signOut } from "./session";
 
 function error(status: number, message: string) {
@@ -24,7 +24,7 @@ async function readJson(request: Request): Promise<Record<string, unknown> | Res
   }
 }
 
-async function route(request: Request, env: Env) {
+async function route(request: Request, env: Env, ctx: ExecutionContext) {
   const { pathname, origin } = new URL(request.url);
   if (!pathname.startsWith("/api/")) return error(404, "Not found.");
   if (request.method === "POST") {
@@ -54,10 +54,21 @@ async function route(request: Request, env: Env) {
   if (route === "GET /api/library") {
     return Response.json({ articles: await listArticles(env.DB), expiresAt: owner.expiresAt });
   }
+  const retry = /^POST \/api\/articles\/([^/]+)\/retry$/.exec(route);
+  if (retry) {
+    return await retryArticle(env.DB, retry[1], ctx)
+      ? Response.json({ ok: true })
+      : error(409, "This article cannot be retried. Refresh your library.");
+  }
+  const read = /^GET \/api\/articles\/([^/]+)$/.exec(route);
+  if (read) {
+    const article = await readArticle(env.DB, read[1]);
+    return article ? Response.json(article) : error(404, "Reader view unavailable.");
+  }
   if (route === "POST /api/articles") {
     const body = await readJson(request);
     if (body instanceof Response) return body;
-    if (!await saveArticle(env.DB, body.url)) {
+    if (!await saveArticle(env.DB, body.url, ctx)) {
       return error(400, "Enter one public HTTPS article URL.");
     }
     return Response.json({ ok: true });
@@ -66,8 +77,8 @@ async function route(request: Request, env: Env) {
 }
 
 export default {
-  async fetch(request, env) {
-    const response = await route(request, env).catch(() =>
+  async fetch(request, env, ctx) {
+    const response = await route(request, env, ctx).catch(() =>
       error(503, "The library is unavailable. Try again.")
     );
     response.headers.set("Cache-Control", "private, no-store");

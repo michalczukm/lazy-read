@@ -1,0 +1,59 @@
+import { setTimeout as delay } from 'node:timers/promises'
+
+export function html(body, headers = {}) {
+  return new Response(body, {
+    headers: { 'content-type': 'text/html; charset=utf-8', ...headers },
+  })
+}
+
+export function page(title, content) {
+  return `<!doctype html><html lang="en"><head><title>${title}</title>
+    <meta name="author" content="Jo Smith"></head><body>
+    <nav>Browse our products</nav>
+    <article><h1>${title}</h1>${content}</article></body></html>`
+}
+
+export function publisher(serve, address = () => '93.184.216.34') {
+  return request => {
+    const url = new URL(request.url)
+    if (url.hostname !== 'cloudflare-dns.com') return serve(url, request)
+    const type = url.searchParams.get('type') === 'A' ? 1 : 28
+    const data = address(url.searchParams.get('name'), type)
+    const Answer = data && (data.includes(':') === (type === 28)) ? [{ type, data }] : []
+    return Response.json({ Status: 0, Answer })
+  }
+}
+
+export async function prepared(owner, url) {
+  for (let i = 0; i < 80; i++) {
+    const { articles } = await owner.library()
+    const article = articles.find(item => item.url === url)
+    if (article && article.status !== 'preparing') return article
+    await delay(25)
+  }
+  throw new Error('Article did not finish preparing')
+}
+
+export const technical = page('A guide to article parsing', `
+  <h2>Article parsing</h2>
+  <p>Our first paragraph introduces <a href="/reference">a longer explanation</a> of this technique for readers.</p>
+  <h2>Implementation</h2>
+  <p>There are two important steps to follow. Use <code>parse()</code> with care.</p>
+  <ol><li>Read the page</li><li>Keep the words</li></ol>
+  <blockquote>A good example can save an hour of work.</blockquote>
+  <pre><code>if (a &lt; b) {
+  return a &amp; 1
+}</code></pre>
+  <figure><img src="/diagram.png" alt="The parsing stages" onerror="window.injected=true">
+    <figcaption>Steps in order</figcaption></figure>
+  <p style="background:url(https://tracking.test/track)" onclick="window.injected=true">
+    <a href="javascript:window.injected=true">Danger</a>
+    <a href="data:text/html,hi">Data</a>
+    <a href="https://user:pass@publisher.test/">Credentials</a>
+    <img src="https://tracking.test/pixel" width="1" height="1" />
+    <svg onload="window.injected=true"></svg>
+    <iframe src="https://tracking.test/frame"></iframe>
+    <script>window.injected=true</script>
+  </p>
+  <p>Our closing paragraph completes the explanation with a final piece of advice.</p>
+`)

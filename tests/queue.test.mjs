@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setup } from './harness.mjs'
 import { jsonPost, login } from './client.mjs'
+import { prepared } from './publisher.mjs'
 
 const month = 30 * 24 * 60 * 60 * 1000
 
@@ -94,6 +95,7 @@ test('pasted links appear newest first on both signed-in devices', async t => {
     assert.equal(response.status, 200)
     assert.deepEqual(await response.json(), { ok: true })
   }
+  await prepared(owner, second)
   const { articles } = await owner.library()
   assert.deepEqual(articles.map(a => a.url), [second, first])
   assert.equal(articles[0].archived, false)
@@ -119,13 +121,14 @@ test('concurrent saves ignore trackers and fragments without moving or replacing
   assert.equal(articles.length, 1)
   assert.ok(urls.map(url => new URL(url).href).includes(articles[0].url))
 
+  const original = await prepared(owner, articles[0].url)
   const next = 'https://example.com/article?part=2'
   assert.equal((await save(next)).status, 200)
   assert.equal((await save(urls[3] + '&utm_source=retry')).status, 200)
   const after = await owner.library()
   assert.equal(after.articles.length, 2)
   assert.equal(after.articles[0].url, next)
-  assert.deepEqual(after.articles[1], articles[0])
+  assert.deepEqual(after.articles[1], original)
 })
 
 test('unsafe and ambiguous inputs leave the queue untouched', async t => {
