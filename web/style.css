@@ -123,18 +123,28 @@ h2 {
   padding: 0;
   border-top: 1px solid var(--lazy-color-line);
 }
-.articles a {
+.unprepared {
+  flex: 1;
+  min-width: 0;
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.unprepared .lazy-button {
+  padding-inline: 0.5rem;
+}
+.article-link {
+  display: block;
+  background: transparent;
+  border: 0;
+  text-align: start;
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  padding: 1.25rem 0.25rem;
+  padding: 1rem 0.25rem;
   text-decoration: none;
 }
-.articles a:hover {
+.article-link:hover {
   background: var(--lazy-color-soft);
 }
 .articles strong {
@@ -147,6 +157,8 @@ h2 {
   margin-bottom: 0.25rem;
 }
 .original {
+  display: inline-flex;
+  color: var(--lazy-color-accent);
   font-weight: 600;
   gap: 0.2rem;
 }

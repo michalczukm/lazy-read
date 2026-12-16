@@ -1,0 +1,56 @@
+.reader {
+  margin-top: 0.5rem;
+}
+.reader nav {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 1.75rem;
+}
+.reader nav .lazy-button {
+  padding-inline: 0;
+}
+.reader article {
+  margin: auto;
+  font-size: 1.125rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.reader .lazy-note {
+  margin: 0.75rem 0 2rem;
+}
+.prose :where(p, figure, pre, blockquote, ul, ol, table) {
+  margin: 1.15em 0;
+}
+.prose :where(h1, h2, h3, h4, h5, h6) {
+  margin-top: 1.75em;
+  font-size: 1.4em;
+  line-height: 1.2;
+}
+.prose blockquote {
+  border-inline-start: 3px solid var(--lazy-color-accent);
+  padding-inline-start: 1em;
+}
+.prose :where(ol, ul) {
+  padding-inline-start: 1.5em;
+}
+.prose :where(pre, table) {
+  max-width: 100%;
+  display: block;
+  overflow-x: auto;
+}
+.prose pre {
+  padding: 1em;
+  background: var(--lazy-color-soft);
+}
+.prose code {
+  font-size: 0.9em;
+}
+.prose :where(figcaption, [data-image]) {
+  color: var(--lazy-color-muted);
+  font-size: 0.9em;
+}
+.prose img {
+  max-width: 100%;
+  height: auto;
+}

@@ -1,7 +1,9 @@
-import { useState, type FormEvent } from 'react'
-import { ArrowUpRight, Ellipsis, Link2, Plus } from 'lucide-react'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Ellipsis, Link2, Plus } from 'lucide-react'
 import type { Article } from '../shared'
 import { api, ApiError, messageFor } from './api'
+import { ArticleLink } from './ArticleLink'
+import { Reader } from './Reader'
 import { Landscape } from './Landscape'
 import { ArticleActions, articleName } from './ArticleActions'
 
@@ -18,6 +20,18 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [selection, select] = useState<{ articles: Article[], index: number }>()
+
+  const [reading, setReading] = useState<string>()
+  const current = library.find(article => article.id === reading)
+  useEffect(() => {
+    if (!library.some(article => article.status === 'preparing')) return
+    const timer = window.setTimeout(refresh, 1200)
+    return () => window.clearTimeout(timer)
+  }, [library, refresh])
+
+  if (current) {
+    return <Reader article={current} back={() => setReading(undefined)} signedOut={signedOut} />
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -92,19 +106,7 @@ export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
         <ol className="articles">
           {articles.map((article, index) => (
             <li key={article.id}>
-              <a href={article.url} target="_blank" rel="noopener noreferrer">
-                <span>
-                  <strong>
-                    {article.title || article.url.replace(/^https?:\/\//, '')}
-                  </strong>
-                  <span className="lazy-note">
-                    {new URL(article.url).hostname}
-                  </span>
-                </span>
-                <span className="original">
-                  Original <ArrowUpRight aria-hidden="true" size={18} />
-                </span>
-              </a>
+              <ArticleLink article={article} open={setReading} refresh={refresh} signedOut={signedOut} />
               <button className="lazy-button lazy-button--icon"
                 aria-label={`Actions for ${articleName(article)}`}
                 aria-haspopup="dialog"
