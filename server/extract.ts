@@ -16,7 +16,7 @@ type MarkupNode = {
 const tags = new Set([
   "p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "code", "kbd",
   "ul", "ol", "li", "dl", "dt", "dd", "figure", "figcaption", "em", "i", "b", "strong",
-  "sub", "sup", "s", "del", "mark", "table", "caption", "tbody", "thead", "tr", "td", "th",
+  "sub", "sup", "s", "del", "mark", "caption", "tbody", "thead", "tr", "td", "th",
 ]);
 const skip = new Set([
   "script", "style", "svg", "math", "iframe", "object", "form", "nav", "aside", "template",
@@ -50,6 +50,10 @@ function sanitize(body: MarkupNode, base: string) {
       return `<span data-image="${index}">${alt}</span>`;
     }
     const content = node.childNodes.map(render).join("");
+    if (tag === "table") {
+      const label = node.childNodes.find(child => child.localName === "caption")?.textContent.trim() || "Table";
+      return `<div role="region" aria-label="${escape(label)}" tabindex="0"><table>${content}</table></div>`;
+    }
     if (tag === "a") {
       const url = resolve(node.getAttribute("href"));
       if (url) return `<a href="${escape(url.href)}" target="_blank" rel="noopener noreferrer">${content}</a>`;
@@ -87,10 +91,8 @@ export async function extract(source: string) {
   if (first?.matches("h1,h2,h3")) {
     const heading = first.textContent.trim().toLowerCase();
     const title = article.title.toLowerCase();
-    if (heading === title || (title && heading.endsWith(title)) ||
-        (heading.includes(" ") && (title.endsWith(heading) || title.startsWith(heading)))) {
-      first.remove();
-    }
+    const prefix = title.match(/^[^:]+:\s+/)?.[0];
+    if (heading === title || (prefix && heading === prefix + title)) first.remove();
   }
   const { html, imageUrls } = sanitize(clean.body, url);
   const reading: Reading = {

@@ -34,7 +34,7 @@
 .prose :where(ol, ul) {
   padding-inline-start: 1.5em;
 }
-.prose :where(pre, table) {
+.prose :where(pre, [role="region"]) {
   max-width: 100%;
   display: block;
   overflow-x: auto;

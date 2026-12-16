@@ -51,7 +51,20 @@ test('technical writing retains its structure without executing or loading publi
   assert.match(reader.html, /<pre><code>if \(a &lt; b\) \{\n  return a &amp; 1/)
   assert.match(reader.html, /<figcaption>Steps in order<\/figcaption>/)
   assert.match(reader.html, /The parsing stages/)
-  assert.doesNotMatch(reader.html, /Article parsing|<img|<script|<iframe|<svg|javascript:|data:|onclick|onerror|injected|tracking.test|user:pass/)
+  assert.match(reader.html, /<h2>Article parsing<\/h2>/)
+  assert.doesNotMatch(reader.html, /<img|<script|<iframe|<svg|javascript:|data:|onclick|onerror|injected|tracking.test|user:pass/)
+})
+
+test('a table keeps its native markup inside a named keyboard scroll region', async t => {
+  const content = page('Seasons', `<p>Some temperatures in the valley.</p>
+    <table onclick="injected()"><caption>Winter &amp; summer</caption>
+    <tr><th>Season</th><th>Temperature</th></tr><tr><td>June</td><td>25</td></tr></table>`)
+  const owner = await login(await setup(t, publisher(() => html(content))))
+  await owner.post('/api/articles', { url })
+  const article = await prepared(owner, url)
+  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  assert.match(reading.html, /<div role="region" aria-label="Winter &amp; summer" tabindex="0"><table>.*<td>June<\/td>.*<\/table><\/div>/s)
+  assert.doesNotMatch(reading.html, /onclick|injected/)
 })
 
 test('only public destinations receive requests, with no reader credentials, including redirects', async t => {
@@ -131,6 +144,24 @@ test('retry prepares the same failed link in place without replacing a ready art
   assert.equal(ready.id, failed.id)
   assert.equal((await owner.post(retry)).status, 409)
   assert.deepEqual((await owner.library()).articles.map(a => a.url), ['https://other.test/latest', url])
+})
+
+test('a section heading that shares words with the title is preserved', async t => {
+  const cases = [
+    ['Energy', 'Saving Energy'],
+    ['Machine learning and statistics', 'Machine learning'],
+  ]
+  const owner = await login(await setup(t, publisher(({ pathname }) => {
+    const [title, heading] = cases[pathname.slice(1)]
+    return html(page(title, `<h2>${heading}</h2><p>The first paragraph of this section.</p>`))
+  })))
+  for (const [index, [, heading]] of cases.entries()) {
+    const url = 'https://publisher.test/' + index
+    await owner.post('/api/articles', { url })
+    const article = await prepared(owner, url)
+    const reading = await (await owner.get('/api/articles/' + article.id)).json()
+    assert.ok(reading.html.includes(`<h2>${heading}</h2>`), reading.html)
+  }
 })
 
 test('a publisher that repeats a title prefix does not create an extra heading', async t => {

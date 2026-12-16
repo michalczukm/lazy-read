@@ -167,7 +167,4 @@ h2 {
     flex-direction: column;
     align-items: stretch;
   }
-  .sign-out svg {
-    display: none;
-  }
 }
