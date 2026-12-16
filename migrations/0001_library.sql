@@ -1,0 +1,14 @@
+CREATE TABLE sessions (
+  tokenHash BLOB PRIMARY KEY NOT NULL,
+  expiresAt INTEGER NOT NULL
+);
+
+CREATE TABLE articles (
+  id TEXT PRIMARY KEY NOT NULL,
+  url TEXT NOT NULL,
+  normalizedUrl TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL DEFAULT '',
+  archived INTEGER NOT NULL DEFAULT 0,
+  createdAt INTEGER NOT NULL,
+  position INTEGER NOT NULL
+);
