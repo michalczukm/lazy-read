@@ -118,7 +118,7 @@ test('list_queue returns ready articles in queue order without loading or moving
   assert.deepEqual((await owner.library()).articles, before)
 })
 
-test('queue filters apply before the limit and reject unwanted parameters', async t => {
+test('the reading time limit applies before the article count limit', async t => {
   const app = await setup(t, withChatGPT(publisher(url => {
     const content = 'Long enough to count as a paragraph of text. '.repeat(url.pathname === '/Long' ? 100 : 2)
     return html(page(url.pathname.slice(1), `<p>${content}</p>`))
@@ -134,8 +134,6 @@ test('queue filters apply before the limit and reject unwanted parameters', asyn
   }
   const short = await list({ maxMinutes: 1, limit: 1 })
   assert.deepEqual(short.structuredContent.articles.map(a => a.title), ['Short'])
-  const match = await list({ title: 'UIC' })
-  assert.deepEqual(match.structuredContent.articles.map(a => a.title), ['Quick'])
   for (const args of [{ limit: 11 }, { maxMinutes: 0 }, { limit: 1.5 }, { archived: true }]) {
     assert.equal((await list(args)).isError, true)
   }
@@ -177,4 +175,8 @@ test('publisher titles are truncated and stripped of URLs, markup and control ch
   assert.match(article.title, /^Read/)
   assert.ok(article.title.length <= 160)
   assert.doesNotMatch(JSON.stringify(result), /\u202e|bad\.test|secret|<b>|paragraph/)
+
+  const probe = await client.callTool({ name: 'list_queue', arguments: { title: 'secret' } })
+  assert.equal(probe.isError, true)
+  assert.doesNotMatch(JSON.stringify(probe), /bad\.test|secret|Read this/)
 })

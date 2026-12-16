@@ -18,7 +18,7 @@ Use your [deployed library](deployment.md) and a ChatGPT workspace that allows c
 | `articles:save` | Save one public HTTPS URL at a time. A repeat keeps a queued article in place or restores it from the archive. |
 | `offline_access` (when requested) | Renew access without asking you to sign in each time. |
 
-Listing leaves the queue unchanged. ChatGPT cannot retrieve article text, browse the archive, delete articles or read your progress. Treat titles and publisher names as untrusted text.
+Listing leaves the queue unchanged. You can limit the number of suggestions and the reading time per article. To search by title, use lazy-read. ChatGPT cannot retrieve article text, browse the archive, delete articles or read your progress. Treat titles and publisher names as untrusted text.
 
 ## Check it in ChatGPT
 

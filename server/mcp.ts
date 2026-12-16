@@ -53,18 +53,16 @@ export async function handleMcp(request: Request, env: Env, ctx: ExecutionContex
       inputSchema: z.strictObject({
         limit: z.int().min(1).max(10).optional().describe("Number of suggestions, default 5."),
         maxMinutes: z.int().positive().optional().describe("Maximum estimated reading time per article."),
-        title: z.string().trim().min(1).max(120).optional().describe("Match part of the title."),
       }),
       outputSchema: z.strictObject({ articles: z.array(article) }),
-    }, async ({ limit = 5, maxMinutes, title = "" }) => {
+    }, async ({ limit = 5, maxMinutes }) => {
       try {
         const { results } = await env.DB.prepare(`
           SELECT id, url, substr(title, 1, 160) AS title, minutes FROM articles
           WHERE archived = 0 AND status = 'ready'
             AND (?1 IS NULL OR minutes <= ?1)
-            AND (?2 = '' OR instr(lower(substr(title, 1, 160)), lower(?2)) > 0)
-          ORDER BY position DESC LIMIT ?3
-        `).bind(maxMinutes ?? null, title, limit).all<{ id: string, url: string, title: string, minutes: number }>();
+          ORDER BY position DESC LIMIT ?2
+        `).bind(maxMinutes ?? null, limit).all<{ id: string, url: string, title: string, minutes: number }>();
         const articles = results.map(({ id, url, title, minutes }) => ({
           title: publisherTitle(title),
           source: new URL(url).hostname,
