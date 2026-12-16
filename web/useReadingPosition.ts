@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from 'react'
 import type { Progress } from '../shared'
+import { locked, session } from './session'
 import { saveProgress } from './progress'
 
 export function useReadingPosition(id: string, start: Progress | undefined, hide: (hidden: boolean) => void) {
@@ -8,13 +9,14 @@ export function useReadingPosition(id: string, start: Progress | undefined, hide
     if (!start || !prose.current) return
     const blocks = prose.current.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,pre,figure,table,blockquote')
     let { version, paragraph } = start
+    const opened = session()
     let sent = paragraph
     let writing = false
     let timer: number
     let restored = -1
 
     async function flush() {
-      if (writing || sent === paragraph) return
+      if (writing || sent === paragraph || locked() || opened !== session()) return
       writing = true
       const target = paragraph
       try {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Library } from '../shared'
-import { api, ApiError, messageFor } from './api'
+import { finishSignOut, locked, session } from './session'
+import { api, ApiError } from './api'
 import { forgetLibrary, savedLibrary, syncCopies, type Availability } from './offline'
 import { forgetPositions, syncProgress } from './progress'
 import { shellReady } from './register'
@@ -12,16 +13,35 @@ export function useLibrary() {
   const [error, setError] = useState('')
   const generation = useRef(0)
 
-  function clear() {
+  function hide() {
     generation.current++
     setLibrary(null)
     setCopies({})
     setError('')
   }
 
+  function clear() {
+    if (!locked()) localStorage.setItem('session', 'locked')
+    hide()
+    forgetPositions()
+    void forgetLibrary().catch(() => setError('Clear site data to remove downloads.'))
+  }
+
+  function signOut() {
+    localStorage.setItem('session', 'logout')
+    clear()
+    void finishSignOut()
+  }
+
   async function refresh() {
+    if (locked()) {
+      hide()
+      void finishSignOut()
+      return
+    }
+    const started = session()
     const run = ++generation.current
-    const active = () => run === generation.current
+    const active = () => run === generation.current && session() === started
     setError('')
     let current: Library | undefined
     let online = navigator.onLine
@@ -38,7 +58,8 @@ export function useLibrary() {
     if (!online) current = await savedLibrary().catch(() => undefined)
     if (!active()) return
     setOffline(!online)
-    if (!current || current.expiresAt <= Date.now()) return clear()
+    if (!current) return hide()
+    if (current.expiresAt <= Date.now()) return clear()
     setLibrary(current)
     setCopies({})
     if (import.meta.env.DEV) return
@@ -61,29 +82,26 @@ export function useLibrary() {
     }
   }
 
-  async function signOut() {
-    try {
-      await api('logout', {})
-      clear()
-      localStorage.setItem('signedOut', String(Date.now()))
-      forgetPositions()
-      await forgetLibrary()
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) clear()
-      else setError('Could not sign out. ' + messageFor(error))
-    }
-  }
-
   useEffect(() => {
     void refresh()
     function resume() {
       if (!document.hidden) void refresh()
     }
+    function onStorage(event: StorageEvent) {
+      if (event.key === 'session') hide()
+    }
+    function onShow(event: PageTransitionEvent) {
+      if (event.persisted) resume()
+    }
+    window.addEventListener('pageshow', onShow)
+    window.addEventListener('storage', onStorage)
     window.addEventListener('expired', clear)
     window.addEventListener('offline', refresh)
     window.addEventListener('online', refresh)
     document.addEventListener('visibilitychange', resume)
     return () => {
+      window.removeEventListener('pageshow', onShow)
+      window.removeEventListener('storage', onStorage)
       window.removeEventListener('expired', clear)
       window.removeEventListener('offline', refresh)
       window.removeEventListener('online', refresh)
@@ -101,15 +119,10 @@ export function useLibrary() {
       if (left <= 0) clear()
       else timeout = window.setTimeout(check, Math.min(left, 2_147_483_647))
     }
-    function onStorage(event: StorageEvent) {
-      if (event.key === 'signedOut') clear()
-    }
     check()
-    window.addEventListener('storage', onStorage)
     document.addEventListener('visibilitychange', check)
     return () => {
       window.clearTimeout(timeout)
-      window.removeEventListener('storage', onStorage)
       document.removeEventListener('visibilitychange', check)
     }
   }, [library])

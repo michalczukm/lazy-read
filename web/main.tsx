@@ -11,7 +11,8 @@ import {
   Sun,
 } from 'lucide-react'
 import { useLibrary } from './useLibrary'
-import { api, messageFor } from './api'
+import { signIn } from './session'
+import { messageFor } from './api'
 import { Queue } from './Queue'
 import { Settings } from './Settings'
 import { Landscape } from './Landscape'
@@ -58,7 +59,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
     setError('')
     setBusy(true)
     try {
-      await api('login', { password })
+      await signIn(password)
       await refresh()
     } catch (error) {
       setError(messageFor(error))
