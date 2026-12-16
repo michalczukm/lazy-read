@@ -50,11 +50,21 @@ test('sharing after sign-out gives the same acknowledgement for a new or repeate
   const repeat = await share(app, key, url + '?utm_source=safari')
   assert.equal(repeat.status, 200)
   assert.deepEqual(await repeat.json(), { ok: true })
+  const queued = (await second.library()).articles
+  assert.deepEqual(queued.map(a => a.url), [next, url])
+  const id = queued[1].id
+  assert.equal((await second.post('/api/organize', { action: 'archive', id })).status, 200)
+  const restored = await share(app, key, url)
+  assert.equal(restored.status, 200)
+  assert.deepEqual(await restored.json(), { ok: true })
   await second.post(revokePath)
   const revoked = await share(app, key, 'https://example.com/blocked')
   assert.equal(revoked.status, 401)
   assert.match((await revoked.json()).error, /key/i)
-  assert.deepEqual((await second.library()).articles.map(a => a.url), [next, url])
+  const { articles } = await second.library()
+  assert.deepEqual(articles.map(a => a.url), [url, next])
+  assert.equal(articles[0].archived, false)
+  assert.equal(articles[0].id, id)
 })
 
 test('repeated Shortcut attempts are limited independently of browser login', async t => {
@@ -81,8 +91,7 @@ test('only HTTPS Shortcut saves accept the key and no browser cookie can substit
   for (const path of ['/api/library', keyPath]) {
     assert.equal((await app.request(path, { headers })).status, 401)
   }
-  for (const path of ['/api/articles', '/api/logout', keyPath, revokePath,
-    '/api/articles/1/archive', '/api/articles/1/delete', '/api/articles/1/move']) {
+  for (const path of ['/api/articles', '/api/logout', keyPath, revokePath, '/api/organize']) {
     assert.equal((await app.request(path, save)).status, 401)
   }
   for (const path of [keyPath, revokePath]) {
