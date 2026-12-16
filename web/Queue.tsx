@@ -61,7 +61,7 @@ export function Queue({ articles: library, refresh, signedOut, appearance }: Que
   }, [library, refresh])
 
   if (current) {
-    return <Reader article={current} appearance={appearance} back={() => setReading(undefined)} signedOut={signedOut} />
+    return <Reader article={current} refresh={refresh} appearance={appearance} back={() => setReading(undefined)} signedOut={signedOut} />
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {

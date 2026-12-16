@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowLeft, ArrowUpRight } from 'lucide-react'
+import { Archive, ArrowLeft, ArrowUpRight } from 'lucide-react'
 import type { Article, Reading, Progress } from '../shared'
 import { api, ApiError, messageFor } from './api'
 import { articleName } from './ArticleActions'
@@ -10,11 +10,28 @@ import './reader.css'
 type ReaderProps = {
   appearance: ReactNode
   article: Article
+  refresh: () => Promise<void>
   back: () => void
   signedOut: () => void
 }
 
-export function Reader({ article, back, signedOut, appearance }: ReaderProps) {
+export function Reader({ article, back, signedOut, appearance, refresh }: ReaderProps) {
+  const [archiving, setArchiving] = useState(false)
+  const [archiveError, setArchiveError] = useState('')
+  async function archive() {
+    setArchiving(true)
+    try {
+      await api('organize', { action: 'archive', id: article.id })
+      await refresh()
+      back()
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) signedOut()
+      else setArchiveError(messageFor(error))
+    } finally {
+      setArchiving(false)
+    }
+  }
+
   const [hidden, setHidden] = useState(false)
   const [settings, setSettings] = useState(false)
   const [size, setSize] = useState(() => Number(localStorage.getItem('textSize')) || 110)
@@ -75,6 +92,14 @@ export function Reader({ article, back, signedOut, appearance }: ReaderProps) {
           <div ref={prose} className="prose" dangerouslySetInnerHTML={markup} />
         </article>
       ) : <p role="status">Opening article…</p>}
+      {reading && !article.archived && (
+        <footer>
+          <button className="lazy-button" disabled={archiving} onClick={archive}>
+            <Archive size={18} aria-hidden="true" /> Archive article
+          </button>
+          {archiveError && <p className="lazy-error" role="alert">{archiveError}</p>}
+        </footer>
+      )}
     </main>
   )
 }
