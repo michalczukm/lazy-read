@@ -2,6 +2,8 @@
 
 Save a public HTTPS article to a private queue by pasting a link or choosing **Share → Save to lazy-read** on iPhone. The [Shortcut setup guide](docs/shortcut.md) explains how to use a separate, revocable save-only key. Open the app online to sync new saves before going offline.
 
+You can also [connect ChatGPT](docs/chatgpt.md) to save links and ask for suggestions from your queue.
+
 ## Run locally
 
 Use Node.js 24.22 or later in the 24.x line and pnpm 11.8.0. The project includes the Cloudflare CLI, Vite, React and a pinned [lazy-theme](https://github.com/michalczukm/lazy-theme) with local fonts. Local development needs no Cloudflare login.
@@ -17,9 +19,9 @@ Keep device clocks synchronized. Sessions expire 30 days after sign-in. Secure c
 
 ## Cloudflare configuration
 
-[cloudflare.config.ts](cloudflare.config.ts) routes `/api/*` to the Worker. It uses D1 (`DB`) for the library, a private R2 bucket (`MEDIA`) for illustrations and a rate limiter (`LIMITER`). The development database ID is a local placeholder.
+[cloudflare.config.ts](cloudflare.config.ts) routes `/api/*`, `/mcp`, `/oauth/*` and `/.well-known/*` to the Worker. It uses D1 (`DB`) for the library, a private R2 bucket (`MEDIA`) for illustrations, Workers KV (`OAUTH_KV`) for OAuth and a rate limiter (`LIMITER`). The development database ID is a local placeholder.
 
-A separate hosted environment requires its own bindings, D1 migrations and an `OWNER_PASSWORD` Worker secret. Keep passwords and Shortcut keys out of source control, browser assets, logs and shared Shortcuts. Local commands below do not provision resources or deploy.
+Follow the [deployment guide](docs/deployment.md) to set up a hosted environment with its own bindings, D1 migrations and an `OWNER_PASSWORD` Worker secret. Keep passwords and Shortcut keys out of source control, browser assets, logs and shared Shortcuts. Local commands below do not provision resources or deploy.
 
 ## Verify
 

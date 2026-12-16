@@ -49,6 +49,31 @@
   resize: none;
   word-break: break-all;
 }
+.chatgpt {
+  border-top: 1px solid var(--lazy-color-line);
+}
+.chatgpt summary {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  list-style: none;
+}
+.chatgpt summary::-webkit-details-marker {
+  display: none;
+}
+.chatgpt summary .lazy-title {
+  color: var(--lazy-color-ink);
+  margin-right: auto;
+}
+.chatgpt[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+.chatgpt code {
+  background: var(--lazy-color-soft);
+  border-radius: var(--lazy-radius-control);
+  padding: 0.625rem;
+  user-select: all;
+}
 @media (max-width: 26rem) {
   .lazy-header .actions {
     gap: 0;

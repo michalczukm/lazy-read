@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Copy, KeyRound, Settings as Gear, Share, X } from 'lucide-react'
+import { ChevronDown, Copy, KeyRound, MessageCircle, Settings as Gear, Share, X } from 'lucide-react'
 import { api, messageFor } from './api'
 import './settings.css'
 
@@ -15,12 +15,12 @@ export function Settings() {
       >
         <Gear aria-hidden="true" />
       </button>
-      {open && <ShortcutSettings close={() => setOpen(false)} />}
+      {open && <SettingsDialog close={() => setOpen(false)} />}
     </>
   )
 }
 
-function ShortcutSettings({ close }: { close: () => void }) {
+function SettingsDialog({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [active, setActive] = useState<boolean>()
   const [key, setKey] = useState('')
@@ -105,6 +105,77 @@ function ShortcutSettings({ close }: { close: () => void }) {
           <li>Show “Saved” only if the response’s <code>ok</code> value is true. Otherwise show the error.</li>
         </ol>
       </details>
+      <ChatGPTSettings />
     </dialog>
+  )
+}
+
+function ChatGPTSettings() {
+  const url = location.origin + '/mcp'
+  const [copyResult, setCopyResult] = useState<'copied' | 'failed'>()
+  const [active, setActive] = useState<boolean>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function update(action: 'status' | 'revoke') {
+    setBusy(true)
+    setError('')
+    try {
+      if (action === 'revoke') {
+        await api('chatgpt/revoke', {})
+        setActive(false)
+      } else {
+        setActive((await api<{ active: boolean }>('chatgpt')).active)
+      }
+    } catch (error) {
+      setError(messageFor(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    void update('status')
+  }, [])
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopyResult('copied')
+    } catch {
+      setCopyResult('failed')
+    }
+  }
+
+  return (
+    <details className="chatgpt">
+      <summary>
+        <MessageCircle size={20} aria-hidden="true" />
+        <span className="lazy-title">ChatGPT</span>
+        <span className="lazy-note" role="status">
+          {active === undefined ? (error ? 'Unknown' : 'Checking…') : active ? 'Connected' : 'Not connected'}
+        </span>
+        <ChevronDown size={18} aria-hidden="true" />
+      </summary>
+      <div className="lazy-field-group">
+        <p>ChatGPT can save public links, restore archived links and see queue titles, sites, reading times and reader links. Article text stays private.</p>
+        {error && <p className="lazy-error" role="alert">{error}</p>}
+        {active === undefined && error && (
+          <button className="lazy-button" onClick={() => update('status')}>Try again</button>
+        )}
+        {active ? (
+          <button className="lazy-button" disabled={busy} onClick={() => update('revoke')}>
+            Revoke ChatGPT access
+          </button>
+        ) : (
+          <p>In ChatGPT Plugins, add a custom MCP server with this URL. Choose OAuth and approve access in lazy-read.</p>
+        )}
+        <code>{url}</code>
+        {copyResult === 'failed' && <p className="lazy-error" role="alert">Select the URL and copy it manually.</p>}
+        <button className="lazy-button" aria-live="polite" onClick={copy}>
+          <Copy size={18} aria-hidden="true" /> {copyResult === 'copied' ? 'Copied' : 'Copy MCP URL'}
+        </button>
+      </div>
+    </details>
   )
 }

@@ -13,6 +13,15 @@ function fold(text: string) {
   return text.toLowerCase().replaceAll('ł', 'l')
 }
 
+function linkedArticle() {
+  const prefix = '#article='
+  if (location.hash.startsWith(prefix)) return location.hash.slice(prefix.length)
+}
+
+function clearArticleLink() {
+  if (linkedArticle() !== undefined) history.replaceState(null, '', location.pathname + location.search)
+}
+
 type QueueProps = {
   offline: boolean
   copies: Availability
@@ -42,13 +51,25 @@ export function Queue({ articles: library, refresh, appearance, offline, copies 
   const [saved, setSaved] = useState(false)
   const [selection, select] = useState<{ articles: Article[], index: number }>()
 
-  const [reading, setReading] = useState<string>()
-  const current = library.find(article => article.id === reading)
+  const [reading, setReading] = useState(linkedArticle)
+  const current = library.find(article => article.id === reading && article.status === 'ready')
   const previous = useRef<{ id: string, y: number }>(null)
   function open(id: string) {
+    clearArticleLink()
     previous.current = { id, y: window.scrollY }
     setReading(id)
   }
+  function back() {
+    clearArticleLink()
+    setReading(undefined)
+  }
+  useEffect(() => {
+    function followLink() {
+      setReading(linkedArticle())
+    }
+    window.addEventListener('hashchange', followLink)
+    return () => window.removeEventListener('hashchange', followLink)
+  }, [])
   useLayoutEffect(() => {
     if (current || !previous.current) return
     const { id, y } = previous.current
@@ -63,7 +84,7 @@ export function Queue({ articles: library, refresh, appearance, offline, copies 
   }, [library, refresh, offline])
 
   if (current) {
-    return <Reader offline={offline} article={current} refresh={refresh} appearance={appearance} back={() => setReading(undefined)} />
+    return <Reader key={current.id} offline={offline} article={current} refresh={refresh} appearance={appearance} back={back} />
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -103,6 +124,12 @@ export function Queue({ articles: library, refresh, appearance, offline, copies 
         )}
       </div>
       {offline && <p className="lazy-note" role="status">Offline · Connect to make changes.</p>}
+      {reading !== undefined && (
+        <div className="alert">
+          <p role="status">This article is unavailable.</p>
+          <button className="lazy-button lazy-button--text" onClick={back}>Dismiss</button>
+        </div>
+      )}
       {searching && (
         <div className="lazy-field-group composer">
           <label className="lazy-label" htmlFor="search">Queue and archive</label>
