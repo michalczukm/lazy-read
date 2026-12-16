@@ -12,7 +12,7 @@
     "test": "node --test tests/*.test.mjs",
     "typecheck": "cf workers types && tsc -p tsconfig.server.json && tsc -p tsconfig.web.json",
     "test:serve": "pnpm build && node tests/harness.mjs",
-    "test:browser": "pnpm build && node tests/browser.mjs",
+    "test:browser": "pnpm build && for file in tests/browser.mjs tests/browser-*.mjs; do [ \"$file\" = tests/browser-helpers.mjs ] && continue; node \"$file\" || exit $?; done",
     "verify": "pnpm typecheck && pnpm test && pnpm test:browser",
     "db:migrate": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local"
   },

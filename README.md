@@ -1,20 +1,43 @@
 # lazy-read
 
-Use **Share → Save to lazy-read** on iPhone or paste a public article link into the app. The [iOS Shortcut](docs/adr/0001-iphone-sharing.md) uses a revocable save-only key configured once. The planned Home Screen web app will have an English interface. Reorder the queue, archive articles and search titles across both collections, even with typos.
+Save a public HTTPS article to a private queue by pasting a link or choosing **Share → Save to lazy-read** on iPhone. The [Shortcut setup guide](docs/shortcut.md) explains how to use a separate, revocable save-only key. Open the app online to sync new saves before going offline.
 
-Read the downloaded queue with illustrations offline and sync reading progress on reconnect. If two devices independently change the same reading position, the farther paragraph wins. Open the live original online and return to the same paragraph in reader view.
+## Run locally
 
-The first release focuses on web articles. Newsletters and subscription feeds are out of scope. The interface will use [lazy-theme](https://github.com/michalczukm/lazy-theme). Cloudflare will host the service, with article text and metadata in D1 and illustrations in private R2 storage. Later, a ChatGPT MCP connection should let the reader save a URL or choose what to read from the same library.
+Use Node.js 24.22 or later in the 24.x line and pnpm 11.8.0. The project includes the Cloudflare CLI, Vite, React and a pinned [lazy-theme](https://github.com/michalczukm/lazy-theme) with local fonts. Local development needs no Cloudflare login.
 
-## Research
+1. Run `pnpm install --frozen-lockfile`.
+2. Create a private `.dev.vars` file in the project root. Add one line in the form `OWNER_PASSWORD="your local password"` with a unique, local-only value. Git ignores this file.
+3. Run `pnpm db:migrate` now and after adding migrations. It targets the local D1 database under `.cloudflare/state`.
+4. Run `pnpm dev`, open the printed localhost URL and sign in.
 
-- [iPhone sharing and distribution](docs/research/ios.md) compares a native Share Extension with a Home Screen web app and an iOS Shortcut.
-- [Reading experience](docs/research/reading.md) covers Safari Reader, typography and accessibility.
-- [Article extraction](docs/research/extraction.md) compares two parsers on four public pages and examines Cloudflare storage options.
-- [Glossary](GLOSSARY.md) defines the terms used across the project.
+Keep device clocks synchronized. Sessions expire 30 days after sign-in. Secure cookies and offline features need a secure context. Use localhost for desktop development and a trusted HTTPS origin for an iPhone. An HTTP LAN address will not work.
 
-## Development
+## Cloudflare configuration
 
-The [architecture decisions](docs/adr/) record agreed trade-offs. There is no runnable build yet.
+[cloudflare.config.ts](cloudflare.config.ts) routes `/api/*` to the Worker. It uses D1 (`DB`) for the library, a private R2 bucket (`MEDIA`) for illustrations and a rate limiter (`LIMITER`). The development database ID is a local placeholder.
 
-The local planning directory is `.scratch/` and is ignored by Git. Keep each feature's specification in `.scratch/<feature>/spec.md` and each approved ticket in its own file under `.scratch/<feature>/issues/`.
+A separate hosted environment requires its own bindings, D1 migrations and an `OWNER_PASSWORD` Worker secret. Keep passwords and Shortcut keys out of source control, browser assets, logs and shared Shortcuts. Local commands below do not provision resources or deploy.
+
+## Verify
+
+Browser journeys require the `agent-browser` CLI on your PATH and Chromium installed with `agent-browser install`. Tests use isolated local storage and fixture credentials.
+
+| Command | Scope |
+| --- | --- |
+| `pnpm typecheck` | Generate Worker types and check the server and web app |
+| `pnpm test` | Exercise Worker HTTP behavior in Miniflare |
+| `pnpm build` | Build the Worker and static assets locally |
+| `pnpm test:browser` | Build once and run each browser journey in sequence |
+| `pnpm verify` | Run type checks, Worker tests and browser journeys |
+
+Check Home Screen installation, sharing from Safari and another app, VoiceOver, airplane-mode cold launch and reconnect on a physical iPhone. Automated tests cannot establish iOS storage retention or compatibility with every publisher.
+
+## Project notes
+
+- [Architecture decisions](docs/adr/) and [glossary](GLOSSARY.md)
+- [iPhone sharing and distribution](docs/research/ios.md)
+- [Reading experience](docs/research/reading.md)
+- [Article extraction](docs/research/extraction.md)
+
+Keep local plans in `.scratch/<feature>/spec.md` and approved tickets in `.scratch/<feature>/issues/`. Git ignores `.scratch/`.
