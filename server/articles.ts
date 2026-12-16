@@ -1,4 +1,4 @@
-import { deleteImages, saveImages } from "./images";
+import { cleanupImages, saveImages } from "./images";
 import { extract } from "./extract";
 import type { Article, Progress } from "../shared";
 import { publicUrl } from "./url";
@@ -42,21 +42,28 @@ export async function saveArticle(env: Env, input: unknown, ctx: ExecutionContex
   return true;
 }
 
+export function queueImageCleanup(db: D1Database, match: string) {
+  return db.prepare(`
+    INSERT OR REPLACE INTO imageCleanup (id, startedAt, deleteAfter)
+    SELECT id, startedAt, CASE WHEN status = 'preparing' THEN startedAt + ${attemptLifetime} ELSE 0 END
+    FROM articles WHERE startedAt IS NOT NULL AND ${match}
+  `);
+}
+
 export async function retryArticle(env: Env, id: string, ctx: ExecutionContext) {
-  const startedAt = Date.now();
-  const [previous, retry] = await env.DB.batch<{ url?: string, startedAt?: number }>([
-    env.DB.prepare("SELECT startedAt FROM articles WHERE id = ?").bind(id),
+  const now = Date.now();
+  const match = `id = ? AND (status = 'failed' OR ${stalled})`;
+  const [, retry] = await env.DB.batch<{ url: string, startedAt: number }>([
+    queueImageCleanup(env.DB, match).bind(id, now - attemptLifetime),
     env.DB.prepare(`
-      UPDATE articles SET status = 'preparing', startedAt = ?
-      WHERE id = ? AND (status = 'failed' OR ${stalled})
-      RETURNING url
-    `).bind(startedAt, id, startedAt - attemptLifetime),
+      UPDATE articles SET status = 'preparing', startedAt = max(?, coalesce(startedAt + 1, 0))
+      WHERE ${match} RETURNING url, startedAt
+    `).bind(now, id, now - attemptLifetime),
   ]);
-  const url = retry.results[0]?.url;
-  if (typeof url !== "string") return false;
-  const interrupted = previous.results[0]?.startedAt;
-  if (typeof interrupted === "number") ctx.waitUntil(deleteImages(env.MEDIA, id, interrupted));
-  ctx.waitUntil(prepare(env, id, url, startedAt));
+  const attempt = retry.results[0];
+  if (!attempt) return false;
+  ctx.waitUntil(cleanupImages(env));
+  ctx.waitUntil(prepare(env, id, attempt.url, attempt.startedAt));
   return true;
 }
 
@@ -86,5 +93,9 @@ async function prepare(env: Env, id: string, url: string, startedAt: number) {
     await env.DB.prepare("UPDATE articles SET status = 'failed' WHERE id = ? AND startedAt = ?")
       .bind(id, startedAt).run();
   }
-  if (uploaded) await deleteImages(env.MEDIA, id, startedAt);
+  if (uploaded) {
+    await env.DB.prepare("INSERT OR REPLACE INTO imageCleanup (id, startedAt) VALUES (?, ?)")
+      .bind(id, startedAt).run();
+    await cleanupImages(env);
+  }
 }

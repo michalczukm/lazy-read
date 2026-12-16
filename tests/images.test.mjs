@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { setup } from './harness.mjs'
 import { login } from './client.mjs'
 import { diagram, html, illustration, page, prepared, publisher } from './publisher.mjs'
@@ -111,4 +112,58 @@ test('deleting a saved article revokes its images, including across saves during
   assert.equal((await owner.get(path)).status, 404)
   assert.equal((await owner.get('/api/articles/' + pending.id)).status, 404)
   assert.deepEqual((await owner.library()).articles.map(a => a.id), [latest.id])
+})
+
+async function storedImages(app, count) {
+  for (let i = 0; i < 80; i++) {
+    const keys = await app.media()
+    if (keys.length === count) return keys
+    await delay(25)
+  }
+  assert.fail(`Expected ${count} stored images, got ${(await app.media()).length}`)
+}
+
+test('a confirmed deletion succeeds during an R2 outage and the next library sync cleans up', async t => {
+  const app = await setup(t, publisher(illustration))
+  const owner = await login(app)
+  await owner.post('/api/articles', { url })
+  const article = await prepared(owner, url)
+  const { images: [path] } = await (await owner.get('/api/articles/' + article.id)).json()
+  await app.advance(1000, { failMediaDeletes: true })
+  const removed = await owner.post('/api/organize', {
+    action: 'delete', id: article.id, confirmed: true, archived: false,
+  })
+  assert.equal(removed.status, 200)
+  assert.equal((await owner.get(path)).status, 404)
+  assert.deepEqual((await owner.library()).articles, [])
+  assert.equal((await app.media()).length, 1)
+  await app.advance(2000)
+  await owner.library()
+  await storedImages(app, 0)
+})
+
+test('retrying an interrupted download cleans only the old attempt when R2 recovers', async t => {
+  const wait = Promise.withResolvers()
+  t.after(() => wait.resolve())
+  let paused = true
+  const app = await setup(t, publisher(async destination => {
+    if (paused && destination.pathname === '/missing.png') await wait.promise
+    return illustration(destination)
+  }))
+  const owner = await login(app)
+  await owner.post('/api/articles', { url })
+  const [pending] = (await owner.library()).articles
+  await storedImages(app, 1)
+  await app.advance(31_000, { failMediaDeletes: true })
+  paused = false
+  wait.resolve()
+  const retry = '/api/articles/' + pending.id + '/retry'
+  assert.equal((await owner.post(retry)).status, 200)
+  const article = await prepared(owner, url)
+  const { images: [path] } = await (await owner.get('/api/articles/' + article.id)).json()
+  assert.equal((await app.media()).length, 2)
+  await app.advance(32_000)
+  await owner.library()
+  assert.deepEqual(await storedImages(app, 1), [path.slice('/api/media/'.length)])
+  assert.equal((await owner.get(path)).status, 200)
 })

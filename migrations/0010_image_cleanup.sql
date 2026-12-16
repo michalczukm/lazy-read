@@ -1,0 +1,7 @@
+CREATE TABLE imageCleanup (
+  revision INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL,
+  startedAt INTEGER NOT NULL,
+  deleteAfter INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (id, startedAt)
+);

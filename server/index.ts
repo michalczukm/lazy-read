@@ -1,6 +1,6 @@
 import { saveProgress } from "./progress";
 import { listArticles, readArticle, retryArticle, saveArticle } from "./articles";
-import { readImage } from "./images";
+import { cleanupImages, readImage } from "./images";
 import { organize } from "./organize";
 import { issueShortcutKey, revokeShortcutKey, shortcutActive, validShortcutKey } from "./shortcut";
 import { session, signIn, signOut } from "./session";
@@ -85,6 +85,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     const result = await organize(env, body);
     if (result === "invalid") return error(400, "Invalid article action.");
     if (result === "conflict") return error(409, "Your library changed. Refresh and try again.");
+    if (body.action === "delete") ctx.waitUntil(cleanupImages(env));
     return Response.json({ ok: true });
   }
   if (route === "POST /api/logout") {
@@ -92,6 +93,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     return Response.json({ ok: true }, { headers: { "Set-Cookie": cookie } });
   }
   if (route === "GET /api/library") {
+    ctx.waitUntil(cleanupImages(env));
     return Response.json({ articles: await listArticles(env.DB), expiresAt: owner.expiresAt });
   }
   const progress = /^POST \/api\/articles\/([^/]+)\/progress$/.exec(route);

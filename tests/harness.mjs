@@ -14,7 +14,7 @@ const { outputFiles } = await build({
 });
 
 async function start(outbound = () => new Response(null, { status: 503 }), browser = false) {
-  function options(offset = 0) {
+  function options(offset = 0, failDeletes = false) {
     const clock = offset ? `{ const now = Date.now; Date.now = () => now() + ${offset} }\n` : "";
     const contents = clock + outputFiles[0].text;
     return {
@@ -31,8 +31,18 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
               OWNER_PASSWORD: { type: "text", value: password },
             },
             manifest: {
-              mainModule: "index.mjs",
-              modules: { "index.mjs": { type: "esm", contents } },
+              mainModule: failDeletes ? "outage.mjs" : "index.mjs",
+              modules: {
+                "index.mjs": { type: "esm", contents },
+                "outage.mjs": {
+                  type: "esm",
+                  contents: `import app from "./index.mjs";
+                    export default { fetch(request, env, ctx) {
+                      env.MEDIA.delete = async () => { throw new Error("R2 unavailable") };
+                      return app.fetch(request, env, ctx);
+                    } };`,
+                },
+              },
             },
             assets: browser
               ? {
@@ -61,7 +71,8 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
       url: (await mf.ready).origin,
       password,
       request: (path, init) => mf.dispatchFetch(new URL(path, "https://reader.test"), init),
-      advance: (ms) => mf.setOptions(options(ms)),
+      advance: (ms, { failMediaDeletes = false } = {}) => mf.setOptions(options(ms, failMediaDeletes)),
+      media: async () => (await (await mf.getR2Bucket("MEDIA")).list()).objects.map(({ key }) => key),
       failSaves: () =>
         db
           .prepare(

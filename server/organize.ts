@@ -1,6 +1,6 @@
-import { deleteImages } from "./images";
+import { queueImageCleanup } from "./articles";
 
-export async function organize({ DB: db, MEDIA }: Env, body: Record<string, unknown>) {
+export async function organize({ DB: db }: Env, body: Record<string, unknown>) {
   const { action, id, neighbor } = body;
   if (typeof id !== "string") return "invalid";
   if ((action === "up" || action === "down") && typeof neighbor === "string") {
@@ -30,11 +30,12 @@ export async function organize({ DB: db, MEDIA }: Env, body: Record<string, unkn
     return result.meta.changes === 1 ? "ok" : "conflict";
   }
   if (action === "delete" && body.confirmed === true && typeof body.archived === "boolean") {
-    const removed = await db.prepare("DELETE FROM articles WHERE id = ? AND archived = ? RETURNING startedAt")
-      .bind(id, body.archived).first<{ startedAt: number | null }>();
-    if (!removed) return "conflict";
-    if (removed.startedAt) await deleteImages(MEDIA, id, removed.startedAt);
-    return "ok";
+    const match = "id = ? AND archived = ?";
+    const [, removed] = await db.batch([
+      queueImageCleanup(db, match).bind(id, body.archived),
+      db.prepare(`DELETE FROM articles WHERE ${match}`).bind(id, body.archived),
+    ]);
+    return removed.meta.changes ? "ok" : "conflict";
   }
   return "invalid";
 }
