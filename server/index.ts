@@ -1,4 +1,5 @@
 import { listArticles, readArticle, retryArticle, saveArticle } from "./articles";
+import { organize } from "./organize";
 import { session, signIn, signOut } from "./session";
 
 function error(status: number, message: string) {
@@ -47,6 +48,14 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
 
   const owner = await session(request, env.DB);
   if (!owner) return error(401, "Sign in to open your library.");
+  if (route === "POST /api/organize") {
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const result = await organize(env.DB, body);
+    if (result === "invalid") return error(400, "Invalid article action.");
+    if (result === "conflict") return error(409, "Your library changed. Refresh and try again.");
+    return Response.json({ ok: true });
+  }
   if (route === "POST /api/logout") {
     const cookie = await signOut(env.DB, owner.tokenHash);
     return Response.json({ ok: true }, { headers: { "Set-Cookie": cookie } });

@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowUpRight, Link2, Plus } from 'lucide-react'
+import { ArrowUpRight, Ellipsis, Link2, Plus } from 'lucide-react'
 import type { Article } from '../shared'
 import { api, ApiError, messageFor } from './api'
 import { Landscape } from './Landscape'
+import { ArticleActions, articleName } from './ArticleActions'
 
 type QueueProps = {
   articles: Article[]
@@ -10,10 +11,13 @@ type QueueProps = {
   signedOut: () => void
 }
 
-export function Queue({ articles, refresh, signedOut }: QueueProps) {
+export function Queue({ articles: library, refresh, signedOut }: QueueProps) {
+  const [archived, setArchived] = useState(false)
+  const articles = library.filter(article => article.archived === archived)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const [selection, select] = useState<{ articles: Article[], index: number }>()
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -37,8 +41,13 @@ export function Queue({ articles, refresh, signedOut }: QueueProps) {
 
   return (
     <main>
-      <h1>Queue</h1>
-      <form className="lazy-field-group composer" onSubmit={submit}>
+      <div className="collection">
+        <h1>{archived ? 'Archive' : 'Queue'}</h1>
+        <button className="lazy-button lazy-button--text" onClick={() => setArchived(!archived)}>
+          {archived ? 'Queue' : 'Archive'}
+        </button>
+      </div>
+      <form hidden={archived} className="lazy-field-group composer" onSubmit={submit}>
         <label className="lazy-label" htmlFor="url">
           Article URL
         </label>
@@ -81,7 +90,7 @@ export function Queue({ articles, refresh, signedOut }: QueueProps) {
       </form>
       {articles.length ? (
         <ol className="articles">
-          {articles.map((article) => (
+          {articles.map((article, index) => (
             <li key={article.id}>
               <a href={article.url} target="_blank" rel="noopener noreferrer">
                 <span>
@@ -96,15 +105,27 @@ export function Queue({ articles, refresh, signedOut }: QueueProps) {
                   Original <ArrowUpRight aria-hidden="true" size={18} />
                 </span>
               </a>
+              <button className="lazy-button lazy-button--icon"
+                aria-label={`Actions for ${articleName(article)}`}
+                aria-haspopup="dialog"
+                onClick={() => {
+                  setSaved(false)
+                  select({ articles, index })
+                }}>
+                <Ellipsis aria-hidden="true" />
+              </button>
             </li>
           ))}
         </ol>
       ) : (
         <section className="empty">
           <Landscape />
-          <h2>Your queue is empty</h2>
-          <p>Paste a link above to save your first article.</p>
+          <h2>Your {archived ? 'archive' : 'queue'} is empty</h2>
+          <p>{archived ? 'Articles you archive will appear here.' : 'Paste a link above to save your first article.'}</p>
         </section>
+      )}
+      {selection && (
+        <ArticleActions {...selection} refresh={refresh} signedOut={signedOut} close={() => select(undefined)} />
       )}
     </main>
   )
