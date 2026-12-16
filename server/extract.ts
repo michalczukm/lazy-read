@@ -72,9 +72,19 @@ function frameBlocked(headers: Headers) {
   return /\b(deny|sameorigin)\b/i.test(headers.get("x-frame-options") || "");
 }
 
+function charset(headers: Headers, bytes: Uint8Array) {
+  const declaration = /;\s*charset\s*=\s*["']?([^\s;"']+)/i;
+  const header = headers.get("content-type")?.match(declaration)?.[1];
+  if (header) return header;
+  const { document } = parseHTML(new TextDecoder().decode(bytes.subarray(0, 1024)));
+  return document.querySelector("meta[charset]")?.getAttribute("charset") ||
+    document.querySelector('meta[http-equiv="content-type" i]')?.getAttribute("content")?.match(declaration)?.[1];
+}
+
 export async function extract(source: string) {
   const { url, headers, bytes } = await fetchRemote(source, ["text/html", "application/xhtml+xml"], 2_000_000);
-  const { document } = parseHTML(new TextDecoder().decode(bytes));
+  const decoder = new TextDecoder(charset(headers, bytes), { fatal: true, ignoreBOM: false });
+  const { document } = parseHTML(decoder.decode(bytes));
   const content = document.querySelector("article,main") || document.body;
   const prompt = /(?:sign in|log in|subscribe|register) (?:now )?to (?:read|continue|keep reading|unlock|access)/i;
   if (prompt.test(content.textContent) || content.querySelector('input[type="password"]')) {

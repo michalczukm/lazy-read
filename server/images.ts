@@ -53,6 +53,5 @@ export async function readImage(env: Env, key: string) {
   if (!image) return null;
   return new Response(image.body, { headers: {
     "Content-Type": image.httpMetadata!.contentType!,
-    "X-Content-Type-Options": "nosniff",
   } });
 }

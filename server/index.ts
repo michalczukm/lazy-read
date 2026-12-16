@@ -124,6 +124,8 @@ export default {
       error(503, "The library is unavailable. Try again.")
     );
     response.headers.set("Cache-Control", "private, no-store");
+    response.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+    response.headers.set("X-Content-Type-Options", "nosniff");
     return response;
   },
 } satisfies ExportedHandler<Env>;

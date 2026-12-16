@@ -27,7 +27,10 @@ test('a saved link is available while its short article prepares privately', asy
   assert.equal(article.html, undefined)
   const path = '/api/articles/' + pending.id
   assert.equal((await app.request(path)).status, 401)
-  const reader = await (await owner.get(path)).json()
+  const response = await owner.get(path)
+  assert.equal(response.headers.get('content-security-policy'), "frame-ancestors 'none'")
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
+  const reader = await response.json()
   assert.equal(reader.language, 'en')
   assert.equal(reader.byline, 'Jo Smith')
   assert.match(reader.html, /<p>The first swallows have arrived in town\.<\/p>/)
@@ -53,6 +56,23 @@ test('technical writing retains its structure without executing or loading publi
   assert.match(reader.html, /The parsing stages/)
   assert.match(reader.html, /<h2>Article parsing<\/h2>/)
   assert.doesNotMatch(reader.html, /<img|<script|<iframe|<svg|javascript:|data:|onclick|onerror|injected|tracking.test|user:pass/)
+})
+
+test('a declared Latin-1 encoding preserves accents in the title and article', async t => {
+  const content = page('Café du jour', '<p>La récolte est déjà terminée.</p>')
+  const owner = await login(await setup(t, publisher(({ pathname }) => {
+    const body = pathname === '/meta' ? content.replace('<head>', '<head><meta charset="iso-8859-1">') : content
+    return html(Buffer.from(body, 'latin1'), {
+      'content-type': pathname === '/meta' ? 'text/html' : 'text/html; Charset="ISO-8859-1"',
+    })
+  })))
+  for (const url of ['https://publisher.test/header', 'https://publisher.test/meta']) {
+    await owner.post('/api/articles', { url })
+    const article = await prepared(owner, url)
+    assert.equal(article.title, 'Café du jour')
+    const reading = await (await owner.get('/api/articles/' + article.id)).json()
+    assert.match(reading.html, /La récolte est déjà terminée/)
+  }
 })
 
 test('a table keeps its native markup inside a named keyboard scroll region', async t => {
@@ -110,6 +130,7 @@ test('only public destinations receive requests, with no reader credentials, inc
 test('access prompts, unsupported responses and oversized pages leave a recoverable original', async t => {
   const sources = {
     forbidden: () => new Response(technical, { status: 403 }),
+    unknownCharset: () => html(technical, { 'content-type': 'text/html;charset=unknown-8bit' }),
     unsupported: () => new Response(technical, { headers: { 'content-type': 'text/plain' } }),
     prompt: () => html(page('Members only', '<p>Sign in to continue reading this article.</p>')),
     paywall: () => html(page('Private', '<p>This is only the first paragraph.</p><p>Subscribe to keep reading.</p>')),
