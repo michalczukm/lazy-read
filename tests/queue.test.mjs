@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setup } from './harness.mjs'
-import { jsonPost, login } from './client.mjs'
+import { beforeRateLimitBurst, jsonPost, login } from './client.mjs'
 
 const month = 30 * 24 * 60 * 60 * 1000
 
@@ -33,6 +33,7 @@ test('only the owner can start a private, 30-day browser session', async t => {
 
 test('password guesses are rate limited even when followed by a correct password', async t => {
   const { request, password } = await setup(t)
+  await beforeRateLimitBurst()
   for (let attempt = 0; attempt < 5; attempt++) {
     assert.equal((await request('/api/login', jsonPost({ password: 'bad' }))).status, 401)
   }
