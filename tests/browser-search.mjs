@@ -4,7 +4,13 @@ import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
 
-const search = query => browser('find', 'role', 'searchbox', 'fill', query)
+async function search(query) {
+  await browser('find', 'role', 'searchbox', 'click')
+  await browser('press', process.platform === 'darwin' ? 'Meta+a' : 'Control+a')
+  await browser('keyboard', 'inserttext', query)
+  assert.equal(await evaluate('document.querySelector("input[type=search]").value'), query)
+}
+
 const titles = () => evaluate("Array.from(document.querySelectorAll('main li strong'), el => el.innerText)")
 const fixtures = new Map([
   ['/exact', 'Reading'],
@@ -29,6 +35,8 @@ try {
   await signIn(app.password)
   const queue = ['Hiking in winter', 'A weekend in Łódź', 'Reeding']
   assert.deepEqual(await titles(), queue)
+  await browser('wait', '--fn', `Array.from(document.querySelectorAll("main li"))
+    .filter(row => row.innerText.includes("Available offline")).length === ${queue.length}`)
   await evaluate('performance.clearResourceTimings()')
   await click('Search')
   await search('LODZ')
@@ -44,6 +52,7 @@ try {
   const actions = await evaluate("Array.from(document.querySelectorAll('dialog button:enabled'), el => el.innerText)")
   assert.doesNotMatch(actions.join(), /Move/)
   await click('Cancel')
+  await browser('wait', '--fn', '!document.querySelector("dialog")')
   await search('readng')
   assert.deepEqual(await titles(), ['Reading'])
   assert.ok(await evaluate('performance.getEntriesByType("resource").every(r => !r.name.includes("/api/"))'))
