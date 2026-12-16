@@ -1,0 +1,50 @@
+.articles li {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--lazy-color-line);
+}
+.article-actions {
+  width: min(22rem, 100% - 2rem);
+  background: var(--lazy-color-surface);
+  color: var(--lazy-color-ink);
+  border: 1px solid var(--lazy-color-line);
+  border-radius: var(--lazy-radius-control);
+  padding: 1rem;
+}
+.article-actions::backdrop {
+  background: rgb(18 31 24 / 50%);
+}
+.article-actions h2 {
+  overflow-wrap: anywhere;
+  font-size: 1.25rem;
+  padding: 0.5rem 0.75rem 1rem;
+  border-bottom: 1px solid var(--lazy-color-line);
+  margin-bottom: 0.5rem;
+}
+.article-actions .lazy-button {
+  width: 100%;
+  justify-content: flex-start;
+  border-color: transparent;
+  gap: 0.75rem;
+}
+.article-actions .cancel {
+  margin-top: 0.5rem;
+  justify-content: center;
+  border-color: var(--lazy-color-line);
+}
+.collection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 1.75rem;
+}
+.collection button {
+  padding-inline: 0.5rem;
+}
+.article-actions .danger {
+  color: var(--lazy-color-error);
+}
+.article-actions p {
+  margin: 0.75rem;
+}

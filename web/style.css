@@ -125,11 +125,13 @@ h2 {
 }
 .articles a {
   display: flex;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
   justify-content: space-between;
   align-items: center;
   gap: 1rem;
   padding: 1.25rem 0.25rem;
-  border-bottom: 1px solid var(--lazy-color-line);
   text-decoration: none;
 }
 .articles a:hover {

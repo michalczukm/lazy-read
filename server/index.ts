@@ -1,3 +1,4 @@
+import { organize } from "./organize";
 import { issueShortcutKey, revokeShortcutKey, shortcutActive, validShortcutKey } from "./shortcut";
 import { listArticles, saveArticle } from "./articles";
 import { session, signIn, signOut } from "./session";
@@ -74,6 +75,14 @@ async function route(request: Request, env: Env) {
   }
   if (route === "POST /api/shortcut/revoke") {
     await revokeShortcutKey(env.DB);
+    return Response.json({ ok: true });
+  }
+  if (route === "POST /api/organize") {
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const result = await organize(env.DB, body);
+    if (result === "invalid") return error(400, "Invalid article action.");
+    if (result === "conflict") return error(409, "Your library changed. Refresh and try again.");
     return Response.json({ ok: true });
   }
   if (route === "POST /api/logout") {
