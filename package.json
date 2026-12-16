@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "cf dev",
+    "preview": "vite build --mode development && vite preview --mode development --host 127.0.0.1",
     "build": "cf build",
     "test": "node --test tests/*.test.mjs",
     "typecheck": "cf workers types && tsc -p tsconfig.server.json && tsc -p tsconfig.web.json",

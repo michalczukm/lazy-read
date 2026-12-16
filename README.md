@@ -11,6 +11,8 @@ Use Node.js 24.22 or later in the 24.x line and pnpm 11.8.0. The project include
 3. Run `pnpm db:migrate` now and after adding migrations. It targets the local D1 database under `.cloudflare/state`.
 4. Run `pnpm dev`, open the printed localhost URL and sign in.
 
+To try offline reading, stop `pnpm dev` and run `pnpm preview` after migrating. This builds the app with its service worker and serves it on loopback using the same local database and password. Sign in at the printed preview URL, wait for **Available offline** beside an article, disconnect and reload. The development server skips offline downloads.
+
 Keep device clocks synchronized. Sessions expire 30 days after sign-in. Secure cookies and offline features need a secure context. Use localhost for desktop development and a trusted HTTPS origin for an iPhone. An HTTP LAN address will not work.
 
 ## Cloudflare configuration
