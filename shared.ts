@@ -1,8 +1,11 @@
+export type Progress = { version: number, paragraph: number }
+
 export type Article = {
   id: string
   url: string
   title: string
   archived: boolean
+  progress: Progress
   createdAt: number
   status: 'preparing' | 'ready' | 'failed'
   minutes: number | null
