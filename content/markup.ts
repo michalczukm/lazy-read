@@ -4,10 +4,10 @@ import { maxImages } from "./images";
 
 type MarkupNode = {
   nodeType: number
-  localName: string
-  textContent: string
-  childNodes: MarkupNode[]
-  getAttribute(name: string): string | null
+  localName?: string
+  textContent: string | null
+  childNodes: ArrayLike<MarkupNode>
+  getAttribute?(name: string): string | null
 }
 
 const tags = new Set([
@@ -35,9 +35,9 @@ export function sanitize(body: MarkupNode, base: string, images?: string[]) {
   }
 
   function render(node: MarkupNode): string {
-    if (node.nodeType === 3) return escape(node.textContent);
+    if (node.nodeType === 3) return escape(node.textContent || "");
     const tag = node.localName;
-    if (node.nodeType !== 1 || skip.has(tag)) return "";
+    if (node.nodeType !== 1 || !tag || !node.getAttribute || skip.has(tag)) return "";
     if (tag === "br" || tag === "hr") return `<${tag}>`;
     if (tag === "img") {
       const alt = escape(node.getAttribute("alt") || "");
@@ -56,9 +56,10 @@ export function sanitize(body: MarkupNode, base: string, images?: string[]) {
       }
       return `<span data-image="${index}">${alt}</span>`;
     }
-    const content = node.childNodes.map(render).join("");
+    const children = Array.from(node.childNodes);
+    const content = children.map(render).join("");
     if (tag === "table") {
-      const label = node.childNodes.find(child => child.localName === "caption")?.textContent.trim() || "Table";
+      const label = children.find(child => child.localName === "caption")?.textContent?.trim() || "Table";
       return `<div role="region" aria-label="${escape(label)}" tabindex="0"><table>${content}</table></div>`;
     }
     if (tag === "a") {
