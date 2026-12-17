@@ -1,5 +1,7 @@
 # Save to lazy-read on iPhone
 
+This Shortcut always saves to Cloud. For Local, copy the link, open the installed reader and tap **Paste & Save**.
+
 You need your library’s HTTPS address and an internet connection. Set this up once in Apple Shortcuts. The action appears in the Share sheet and leaves you in the app you shared from.
 
 ## Build the Shortcut
@@ -21,7 +23,7 @@ You need your library’s HTTPS address and an internet connection. Set this up 
 
 ## Use it
 
-In Safari tap **Share → Save to lazy-read**. Allow access to your library’s host and notifications when prompted. Try a second app that shares a link with text. “Saved” confirms that the library has the link. A repeat keeps a queued article in place or restores it from the archive. Open lazy-read online to download the article before going offline.
+In Safari tap **Share → Save to lazy-read**. Allow access to your library’s host and notifications when prompted. Try a second app that shares a link with text. “Saved” confirms that the library has the link. A repeat keeps the existing Inbox position or restores an archived article to Recently saved. Open lazy-read online to download the article before going offline.
 
 If Shortcuts stops with a network error, reconnect and share again. A retry is safe even if the previous response was lost. For invalid input, share only one public HTTPS link. After too many attempts, wait one minute. For a key error, check the header and space after Bearer. If the key is lost or revoked, create a fresh key in Settings and replace the Text field.
 

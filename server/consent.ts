@@ -82,6 +82,8 @@ export async function showConsent(api: OAuthHelpers, auth: ConsentRequest, retry
   h2 { margin-top: 1.25rem }
   ul { padding-left: 1.25rem }
   li { margin-block: .75rem }
+  .permission { display: flex; align-items: baseline; gap: .6rem; margin-bottom: 1.25rem }
+  .permission input { flex: none; width: 1.1rem; height: 1.1rem }
   code { color: var(--lazy-color-muted); font-size: var(--lazy-text-small) }
 </style></head>
 <body><main>
@@ -95,13 +97,18 @@ ${clientDomain
 ${redirectIsLoopback ? "<p><strong>Local app.</strong> Any app on this device could receive the response. Continue only if you started this connection.</p>" : ""}
 <h2 class="lazy-title">What this client can do</h2>
 <ul>
-<li>See titles, publisher domains, reading times and private reader links for articles in your queue. <code>queue:read</code></li>
-<li>Save public links and return saved articles from the archive to your queue. <code>articles:save</code></li>
+<li>See titles, publisher domains, estimated time remaining and private reader links for your Cloud Inbox. <code>queue:read</code></li>
+<li>Save public links and return saved articles from Archive to Inbox. <code>articles:save</code></li>
 ${offline ? "<li>Stay connected between visits. <code>offline_access</code></li>" : ""}
 </ul>
 <p>Approving replaces any previous connection for this client only. You can revoke access in Settings. Your password stays with lazy-read.</p>
 <form action="/oauth/authorize" method="post">
 <input type="hidden" name="handle" value="${escape(handle)}">
+<div class="permission">
+<input id="priorities" name="priorities" type="checkbox" value="write" autocomplete="off">
+<label for="priorities">Also allow this client to add, remove and reorder items in Up next when I ask.
+This keeps the articles in Inbox. <code>priorities:write</code></label>
+</div>
 <div class="lazy-field-group">
 <label class="lazy-label" for="password">Owner password</label>
 <input class="lazy-field" type="password" id="password" name="password" autocomplete="current-password" required
