@@ -9,7 +9,7 @@ A piece of writing published on the web.
 _Avoid_: Post, story
 
 **Library**:
-The reader's private collection of saved **Articles**, including both the **Queue** and the **Archive**.
+The reader's private collection of saved **Articles**, including the **Inbox** and the **Archive**.
 
 **Local mode**:
 The reader keeps the **Library** on one device without a server account. The collection is available only on that device.
@@ -20,19 +20,23 @@ The reader connects the **Library** to a private account for access across devic
 _Avoid_: Online mode
 
 **Library backup**:
-A portable copy of the **Library** including the saved articles, illustrations, queue order, archive and **Reading progress**.
+A portable copy of the **Library** including saved **Articles**, illustrations, reading priorities and **Reading progress**.
 _Avoid_: List of links
 
-**Queue**:
-The ordered list of **Articles** the reader wants to read. The reader controls the order.
-_Avoid_: Feed, inbox
+**Inbox**:
+The destination for newly saved **Articles**, regardless of how the reader saved them.
+_Avoid_: Queue, feed
+
+**Reading list**:
+The reader's single ordered selection of **Articles** to read next.
+_Avoid_: Playlist
 
 **Archive**:
-Saved **Articles** the reader has deliberately moved out of the **Queue**. An archived **Article** can return to the **Queue**.
+Saved **Articles** the reader has deliberately set aside. An archived **Article** can return to the **Inbox**.
 _Avoid_: Finished, deleted
 
 **Reading progress**:
-The reader's place in an **Article**, independent of whether the **Article** is in the **Queue** or the **Archive**.
+The reader's place in an **Article**, independent of its priority or presence in the **Archive**.
 
 **Original**:
 The publisher's web page for an **Article**.
@@ -43,4 +47,4 @@ A presentation of an **Article** focused on its content, without the navigation 
 _Avoid_: Zen mode, focus mode, read mode
 
 **Fuzzy search**:
-A title search across the **Queue** and **Archive** that tolerates typos and omitted Polish diacritics.
+A title search across the **Library** that tolerates typos and omitted Polish diacritics.
