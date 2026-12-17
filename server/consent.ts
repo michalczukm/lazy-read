@@ -1,14 +1,41 @@
+import { Buffer } from "node:buffer";
 import { AuthorizationError, type AuthRequest, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import tokens from "@lazy/theme/tokens.css?inline";
 import fonts from "@lazy/theme/fonts.css?inline";
 import base from "@lazy/theme/base.css?inline";
 import components from "@lazy/theme/components.css?inline";
+import { digest } from "./session";
+
+export async function clientReference(clientId: string) {
+  return Buffer.from(await digest(clientId), 0, 5).toString("hex");
+}
 
 function escape(value: string) {
   return value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
 }
 
-export async function describeClient(api: OAuthHelpers, auth: AuthRequest) {
+// CSP form-action cannot express IPv6 literals, so a form redirect to one is blocked.
+function isIPv6(target: string) {
+  return new URL(target).hostname.startsWith("[");
+}
+
+export function returnToClient(redirectTo: string, headers: Headers) {
+  if (!isIPv6(redirectTo)) {
+    headers.set("Location", redirectTo);
+    return new Response(null, { status: 302, headers });
+  }
+  headers.delete("Location");
+  headers.set("Content-Type", "text/html; charset=utf-8");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  const url = escape(redirectTo);
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+<title>Return to your MCP client · lazy-read</title>
+<meta http-equiv="refresh" content="0;url=${url}"></head>
+<body><a href="${url}">Return to your MCP client</a></body></html>`, { headers });
+}
+
+async function describeClient(api: OAuthHelpers, auth: AuthRequest) {
   const { clientName, clientDomain, redirectUri, redirectIsLoopback } = await api.describeConsent(auth);
   const redirect = new URL(redirectUri);
   // URL parsing accepts hosts containing CSP wildcards and directive separators.
@@ -22,16 +49,20 @@ export async function describeClient(api: OAuthHelpers, auth: AuthRequest) {
   return { name, clientDomain: clientDomain ?? null, redirectOrigin: redirect.origin, redirectIsLoopback };
 }
 
-export async function showConsent(api: OAuthHelpers, auth: AuthRequest, retry?: Headers) {
-  const { name, clientDomain, redirectOrigin, redirectIsLoopback } = await describeClient(api, auth);
-  const { handle, headers } = await api.beginConsent(auth);
+export type ConsentRequest = AuthRequest & { identity?: Awaited<ReturnType<typeof describeClient>> };
+
+export async function showConsent(api: OAuthHelpers, auth: ConsentRequest, retry?: Headers) {
+  const identity = auth.identity ?? await describeClient(api, auth);
+  const { name, clientDomain, redirectOrigin, redirectIsLoopback } = identity;
+  const transaction = { ...auth, identity };
+  const { handle, headers } = await api.beginConsent(transaction);
   const clearCookie = retry?.get("Set-Cookie");
   if (clearCookie) headers.append("Set-Cookie", clearCookie);
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("Referrer-Policy", "strict-origin");
   headers.set("Content-Security-Policy",
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; style-src 'unsafe-inline'; " +
-    `font-src 'self'; form-action 'self' ${redirectOrigin}`);
+    "font-src 'self'; form-action 'self'" + (isIPv6(redirectOrigin) ? "" : " " + redirectOrigin));
   const offline = auth.scope.includes("offline_access");
   const html = `<!doctype html>
 <html lang="en" class="lazy-theme"><head>
@@ -59,6 +90,7 @@ export async function showConsent(api: OAuthHelpers, auth: AuthRequest, retry?: 
 ${clientDomain
   ? `<p>Verified client domain <strong>${escape(clientDomain)}</strong></p>`
   : "<p><strong>Unverified name.</strong> This client chose its own name.</p>"}
+<p>Client reference ${await clientReference(auth.clientId)}</p>
 <p>Send the authorization response to <strong>${escape(redirectOrigin)}</strong></p>
 ${redirectIsLoopback ? "<p><strong>Local app.</strong> Any app on this device could receive the response. Continue only if you started this connection.</p>" : ""}
 <h2 class="lazy-title">What this client can do</h2>
