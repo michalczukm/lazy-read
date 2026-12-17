@@ -48,6 +48,7 @@ export async function collectImages(
   const deadline = AbortSignal.timeout(10_000);
   const pending = urls.entries();
   let remaining = maxTotalBytes;
+  let blocked = false;
   async function download() {
     for (const [index, url] of pending) {
       if (deadline.aborted || !remaining) break;
@@ -56,12 +57,17 @@ export async function collectImages(
         if (bytes.length > remaining || !validImage(type, bytes)) continue;
         remaining -= bytes.length;
         sources[index] = await save(index, bytes, type);
-      } catch {
-        continue;
+      } catch (error) {
+        if (error instanceof TypeError) blocked = true;
       }
     }
   }
   await Promise.all([download(), download()]);
+  applyImages(reading, sources);
+  return blocked;
+}
+
+export function applyImages(reading: Reading, sources: string[]) {
   reading.images = sources.filter(Boolean);
   reading.html = reading.html.replace(/<span data-image="(\d+)">([^<]*)<\/span>/g, (_, index, alt) =>
     sources[index] ? `<img src="${sources[index]}" alt="${alt}">` : alt

@@ -71,9 +71,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     if (!check.success) return error(429, "Too many imports. Try again in a minute.");
     const result = await deviceCopy(url.href, fetchRemote).catch(() => null);
     if (!result) return error(422, "Could not prepare this article.");
-    const { title, minutes, copy } = result;
+    const { title, minutes, copy, fingerprint } = result;
     const data = new FormData();
-    data.set("article", JSON.stringify({ title, minutes, reading: copy.reading }));
+    data.set("article", JSON.stringify({ title, minutes, reading: copy.reading, fingerprint }));
     for (const [path, image] of Object.entries(copy.images)) data.set(path, image, "image");
     return new Response(data);
   }
