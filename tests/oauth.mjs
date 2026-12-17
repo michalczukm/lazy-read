@@ -84,9 +84,9 @@ export function exchange(app, fields) {
   });
 }
 
-export async function approve(app, overrides = {}) {
+export async function approve(app, overrides = {}, approval = {}) {
   const { verifier, decide } = await consent(app, overrides);
-  const approved = await decide({ decision: "approve", password: app.password });
+  const approved = await decide({ decision: "approve", password: app.password, ...approval });
   assert.equal(approved.status, 302);
   const callback = new URL(approved.headers.get("location"));
   const expected = new URL(overrides.redirect_uri ?? redirect);
@@ -104,8 +104,8 @@ export async function approve(app, overrides = {}) {
   };
 }
 
-export async function authorize(app, overrides) {
-  const response = await exchange(app, await approve(app, overrides));
+export async function authorize(app, overrides, approval) {
+  const response = await exchange(app, await approve(app, overrides, approval));
   assert.equal(response.status, 200);
   assert.match(response.headers.get("cache-control"), /no-store/);
   const tokens = await response.json();

@@ -6,8 +6,8 @@ import { setup } from './harness.mjs'
 import { authorize, clientId, connections, register, resource, withChatGPT } from './oauth.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
 
-async function connect(t, app, identity, origin) {
-  const { access_token } = await authorize(app, identity)
+async function connect(t, app, identity, origin, approval) {
+  const { access_token } = await authorize(app, identity, approval)
   const headers = { authorization: `Bearer ${access_token}` }
   if (origin) headers.origin = origin
   const client = new Client({ name: 'reader-test', version: '1' })
@@ -97,7 +97,7 @@ test('saving again keeps the same queue item and restores it from the archive', 
   const url = 'https://publisher.test/article?private=value'
   const save = async url => {
     const result = await client.callTool({ name: 'save_article', arguments: { url } })
-    assert.deepEqual(result.content, [{ type: 'text', text: 'Article is in your lazy-read queue.' }])
+    assert.deepEqual(result.content, [{ type: 'text', text: 'Article is in your lazy-read Inbox.' }])
     assert.ok(!result.isError)
     assert.doesNotMatch(JSON.stringify(result), /publisher|private|value/)
   }
@@ -240,4 +240,160 @@ test('publisher titles are truncated and stripped of URLs, markup and control ch
   const probe = await client.callTool({ name: 'list_queue', arguments: { title: 'secret' } })
   assert.equal(probe.isError, true)
   assert.doesNotMatch(JSON.stringify(probe), /bad\.test|secret|Read this/)
+})
+
+test('a break suggestion takes the first fitting Up next item, then falls back to Recently saved', async t => {
+  const app = await setup(t, withChatGPT(publisher(url => {
+    const title = url.pathname.slice(1)
+    const words = { Long: 5400, Medium: 2600, Short: 2100 }[title]
+    return html(page(title, '<p>' + 'sunlight '.repeat(words) + '</p>'))
+  })))
+  const owner = await login(app)
+  const client = await connect(t, app)
+  const suggest = async maxMinutes => {
+    const result = await client.callTool({ name: 'list_queue', arguments: { maxMinutes, limit: 1 } })
+    return result.structuredContent.articles.map(article => article.title)
+  }
+  for (const title of ['Long', 'Medium', 'Short']) {
+    const url = 'https://publisher.test/' + title
+    await client.callTool({ name: 'save_article', arguments: { url } })
+    const { id } = await prepared(owner, url)
+    if (title !== 'Short') {
+      const response = await owner.post('/api/sync', { opId: crypto.randomUUID(), action: 'move', id })
+      assert.equal(response.status, 200)
+    }
+  }
+  const before = await owner.library()
+  assert.deepEqual(await suggest(30), ['Long'])
+  assert.deepEqual(await suggest(15), ['Medium'])
+  assert.deepEqual(await suggest(10), ['Short'])
+  assert.deepEqual(await suggest(5), [])
+  assert.deepEqual(await owner.library(), before)
+})
+
+test('time remaining includes the saved block and counts nested text once, keeping the position private', async t => {
+  const app = await setup(t, withChatGPT(publisher(() => html(page('Long read',
+    '<p>' + 'sunlight '.repeat(4400) + '</p><blockquote><p>' + 'moonlight '.repeat(880) +
+    '</p></blockquote><p>' + 'starlight '.repeat(220) + '</p>'
+  )))))
+  const owner = await login(app)
+  const client = await connect(t, app)
+  const url = 'https://publisher.test/secret'
+  await owner.post('/api/articles', { url })
+  const { id } = await prepared(owner, url)
+  const suggest = async maxMinutes => {
+    const result = await client.callTool({ name: 'list_queue', arguments: { maxMinutes, limit: 1 } })
+    assert.doesNotMatch(JSON.stringify(result), /secret|light|paragraph|progress/)
+    return result.structuredContent.articles
+  }
+  assert.deepEqual(await suggest(15), [])
+  assert.equal((await owner.post('/api/articles/' + id + '/progress', { base: 0, paragraph: 2 })).status, 200)
+  assert.deepEqual(await suggest(4), [])
+  assert.deepEqual(await suggest(5), [{
+    title: 'Long read', source: 'publisher.test', minutes: 5, readerUrl: 'https://reader.test/#article=' + id,
+  }])
+  await owner.post('/api/articles/' + id + '/progress', { base: 1, paragraph: 0 })
+  assert.deepEqual(await suggest(15), [])
+})
+
+test('pasted text is suggested by reader link without disclosing a title drawn from its first line', async t => {
+  const id = crypto.randomUUID()
+  const app = await setup(t, withChatGPT(), {
+    '0013_sync.sql': db => db.prepare(`
+      INSERT INTO articles (id, url, normalizedUrl, title, createdAt, position, status, minutes, reader)
+      VALUES (?, '', ?, 'Private note', 1, 1, 'ready', 1, ?)
+    `).bind(id, id, JSON.stringify({ html: '<p>Private note</p>' })).run(),
+  })
+  const client = await connect(t, app)
+  const result = await client.callTool({ name: 'list_queue', arguments: {} })
+  assert.deepEqual(result.structuredContent, {
+    articles: [{ title: 'Pasted text', source: 'Pasted text', minutes: 1, readerUrl: 'https://reader.test/#article=' + id }],
+  })
+  assert.doesNotMatch(JSON.stringify(result), /Private note/)
+})
+
+test('only an opted-in connection discovers the order, version and safe Inbox IDs', async t => {
+  const app = await setup(t, withChatGPT(publisher(url =>
+    html(page(url.pathname.slice(1), '<p>Private article text for the reader alone.</p>'))
+  )))
+  const owner = await login(app)
+  const plain = await connect(t, app)
+  const editor = await connect(t, app, await register(app), undefined, { priorities: 'write' })
+  const ids = {}
+  for (const title of ['First', 'Second', 'Archived']) {
+    const url = 'https://publisher.test/' + title + '?secret=hidden'
+    await owner.post('/api/articles', { url })
+    ids[title] = (await prepared(owner, url)).id
+  }
+  await owner.post('/api/organize', { action: 'archive', id: ids.Archived })
+  await owner.post('/api/sync', { opId: crypto.randomUUID(), action: 'move', id: ids.First })
+  const { tools } = await editor.listTools()
+  assert.deepEqual(tools.map(tool => tool.name).sort(), ['get_up_next', 'list_queue', 'save_article', 'set_up_next'])
+  for (const { name, annotations, _meta } of tools.filter(tool => tool.name.endsWith('_up_next'))) {
+    assert.equal(annotations.readOnlyHint, name === 'get_up_next')
+    assert.deepEqual(_meta.securitySchemes, [{ type: 'oauth2', scopes: ['queue:read', 'articles:save', 'priorities:write'] }])
+  }
+  const get = client => client.callTool({ name: 'get_up_next', arguments: {} })
+  await assert.rejects(get(plain), { code: -32602 })
+  const result = await get(editor)
+  assert.ok(!result.isError)
+  assert.deepEqual(result.structuredContent, {
+    version: 1, ids: [ids.First],
+    articles: [
+      { id: ids.Second, title: 'Second', source: 'publisher.test' },
+      { id: ids.First, title: 'First', source: 'publisher.test' },
+    ],
+  })
+  assert.doesNotMatch(JSON.stringify(result), /secret|Private|progress|Archived|paragraph/)
+})
+
+test('the owner can authorize explicit Up next edits while a manual move defeats a stale replacement', async t => {
+  const app = await setup(t, withChatGPT())
+  const owner = await login(app)
+  const plain = await connect(t, app)
+  const editor = await connect(t, app, await register(app), undefined, { priorities: 'write' })
+  for (const slug of ['a', 'b', 'c']) await owner.post('/api/articles', { url: 'https://publisher.test/' + slug })
+  const [c, b, a] = (await owner.library()).articles.map(item => item.id)
+  const get = async () => (await editor.callTool({ name: 'get_up_next', arguments: {} })).structuredContent
+  const set = (version, ids, client = editor) => client.callTool({ name: 'set_up_next', arguments: { version, ids } })
+  const { version } = await get()
+  await assert.rejects(set(version, [a], plain), { code: -32602 })
+  assert.ok(!(await set(version, [b, a])).isError)
+  const first = await get()
+  assert.deepEqual(first.ids, [b, a])
+  assert.ok(!(await set(first.version, [a, b, c])).isError)
+
+  const current = await get()
+  await owner.post('/api/sync', { opId: crypto.randomUUID(), action: 'move', id: b, before: a })
+  assert.equal((await set(current.version, [c, a, b])).isError, true)
+  const manual = await get()
+  assert.deepEqual(manual.ids, [b, a, c])
+  assert.ok(!(await set(manual.version, [b, c])).isError)
+  const { articles } = await owner.library()
+  assert.deepEqual(articles.map(item => [item.id, item.upNext, item.archived]), [[c, 1, false], [b, 0, false], [a, null, false]])
+
+  await owner.post('/api/organize', { action: 'archive', id: b })
+  await owner.post('/api/organize', { action: 'delete', id: c, archived: false, confirmed: true })
+  const after = await get()
+  for (const ids of [[a, b], [c], [a, a], [crypto.randomUUID()]]) {
+    assert.equal((await set(after.version, ids)).isError, true)
+  }
+  assert.deepEqual(await get(), after)
+})
+
+test('older reading positions still filter before the limit across a page of long articles', async t => {
+  const match = crypto.randomUUID()
+  const app = await setup(t, withChatGPT(), {
+    '0013_sync.sql': db => db.batch(Array.from({ length: 11 }, (_, i) => {
+      const id = i === 0 ? match : crypto.randomUUID()
+      const html = '<p>Already read.</p><p>' + 'sunlight '.repeat(i === 0 ? 220 : 221) + '</p>'
+      return db.prepare(`
+        INSERT INTO articles (id, url, normalizedUrl, title, createdAt, position, status, minutes, reader, paragraph)
+        VALUES (?, '', ?, 'Private note', 1, ?, 'ready', 2, ?, 2)
+      `).bind(id, id, i, JSON.stringify({ html }))
+    })),
+  })
+  const client = await connect(t, app)
+  const result = await client.callTool({ name: 'list_queue', arguments: { maxMinutes: 1, limit: 1 } })
+  assert.deepEqual(result.structuredContent.articles.map(item => item.readerUrl), ['https://reader.test/#article=' + match])
 })
