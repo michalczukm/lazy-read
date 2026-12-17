@@ -7,13 +7,16 @@ import { receipt, unseen } from "./receipts";
 import { normalizedUrl, publicUrl } from "./url";
 
 // Workers can interrupt waitUntil after 30 seconds.
-const attemptLifetime = 30_000;
+export const attemptLifetime = 30_000;
 const stalled = "(status = 'preparing' AND startedAt <= ?)";
+
+export const visibleStatus = `CASE WHEN ${stalled} THEN 'failed' ELSE status END`;
 
 export async function listArticles(db: D1Database): Promise<Article[]> {
   const { results } = await db.prepare(`
     SELECT id, url, title, archived, upNext, createdAt, minutes, paragraph, progressVersion,
-        CASE WHEN ${stalled} THEN 'failed' ELSE status END AS status
+        coalesce(startedAt, 0) AS contentVersion,
+        ${visibleStatus} AS status
     FROM articles ${priorityJoin} ORDER BY position DESC, articles.rowid DESC
   `).bind(Date.now() - attemptLifetime).all<Omit<Article, "archived" | "progress"> & { archived: number, paragraph: number, progressVersion: number }>();
   return results.map(({ paragraph, progressVersion, ...article }) => ({
