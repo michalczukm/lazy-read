@@ -15,9 +15,27 @@
   color: var(--lazy-color-accent);
   flex-shrink: 0;
 }
-.modes small {
+.modes small,
+.assistance small {
   display: block;
   margin-top: 0.25rem;
   color: var(--lazy-color-muted);
   font-weight: normal;
+}
+.assistance {
+  display: flex;
+  gap: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+  font-weight: 600;
+}
+.modes + .assistance {
+  margin-top: 1.25rem;
+}
+.assistance input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.125rem;
+  accent-color: var(--lazy-color-accent);
 }
