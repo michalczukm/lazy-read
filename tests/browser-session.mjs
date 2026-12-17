@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
 import { browser, click, evaluate, signIn, save } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
@@ -38,12 +39,32 @@ async function readOffline(day) {
   await browser('wait', '550')
   await browser('reload')
   await downloaded()
-  await browser('wait', 'input[type=url]:disabled')
+  await browser('wait', 'input[type=url]:enabled')
+}
+
+async function paused() {
+  await downloaded()
+  await browser('wait', '--fn', 'document.body.innerText.includes("Sync paused")')
+  assert.ok(await evaluate('!!document.querySelector("input[type=url]:enabled")'))
+}
+
+async function resume() {
+  await click('Sign in again')
+  await signIn(app.password)
+  await browser('wait', '--fn', '!document.body.innerText.includes("Sync paused")')
+  await downloaded()
 }
 
 try {
   const owner = await login(app)
   const position = async () => (await owner.library()).articles[0].progress.paragraph
+  async function synced(day) {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      if (await position() === day) return
+      await delay(50)
+    }
+    assert.fail('Expected synced paragraph ' + day)
+  }
   await browser('open', app.url)
   await browser('set', 'viewport', '375', '650')
   await signIn(app.password)
@@ -52,29 +73,37 @@ try {
   await readOffline(12)
   assert.equal(await position(), 0, 'Progress is still pending before sign-out')
   await click('Sign out')
-  await locked()
-  await browser('reload')
-  await locked()
+  await browser('wait', '--fn', 'document.body.innerText.includes("unsynced changes")')
+  await downloaded()
   await reconnect()
+  await browser('reload')
+  await downloaded()
+  await synced(12)
+  await click('Sign out')
+  await locked()
   await browser('reload')
   await locked()
   await signIn(app.password)
   await downloaded()
-  assert.equal(await position(), 0, 'Sign out discards pending progress')
+  assert.equal(await position(), 12)
 
   await readOffline(20)
-  assert.equal(await position(), 0, 'Progress is still pending before the 401')
+  assert.equal(await position(), 12, 'Progress is still pending before the 401')
   await browser('cookies', 'clear')
   await reconnect()
   await browser('reload')
-  await locked()
+  await paused()
+  await click('Actions for Seasons in the valley')
+  await click('Add to Up next')
+  await browser('wait', '#up-next')
+  assert.equal((await owner.library()).articles[0].upNext, null)
   await goOffline()
   await browser('reload')
-  await locked()
+  await paused()
   await reconnect()
-  await signIn(app.password)
-  await downloaded()
-  assert.equal(await position(), 20, 'Sync after the owner signs in again following a 401')
+  await resume()
+  await synced(20)
+  assert.equal((await owner.library()).articles[0].upNext, 0)
 
   await readOffline(30)
   assert.equal(await position(), 20, 'Progress is still pending before local expiry')
@@ -83,13 +112,20 @@ try {
     Date.now = () => now + 31 * 86400000
     document.dispatchEvent(new Event('visibilitychange'))
   })()`)
+  await paused()
+  await browser('reload')
+  await paused()
+  await reconnect()
+  await resume()
+  await synced(30)
+  await goOffline()
+  await click('Sign out')
   await locked()
   await browser('reload')
   await locked()
   await reconnect()
-  await signIn(app.password)
-  await downloaded()
-  assert.equal(await position(), 30, 'Sync after the owner signs in again following local expiry')
+  await browser('reload')
+  await locked()
   console.log('Offline sign-out and expiry passed.')
 } finally {
   await browser('close')

@@ -1,6 +1,6 @@
 import type { Library, Progress } from '../shared'
 import { api, ApiError } from './api'
-import { isLocal, session } from './session'
+import { canSync, session } from './session'
 
 type Position = Progress & { pending: boolean }
 const prefix = 'position:'
@@ -29,7 +29,7 @@ async function send(id: string, position: Position, opened: string | null): Prom
     current.version = saved.version
     localStorage.setItem(prefix + id, JSON.stringify(current))
   }
-  return navigator.onLine ? send(id, current, opened) : saved
+  return canSync() ? send(id, current, opened) : saved
 }
 
 function upload(id: string, position: Position) {
@@ -50,7 +50,7 @@ export function saveProgress(id: string, previous: Progress, paragraph: number) 
   const position = { version, paragraph, pending: true }
   // pagehide can close the page before an asynchronous write completes.
   localStorage.setItem(prefix + id, JSON.stringify(position))
-  if (!isLocal() && navigator.onLine) void upload(id, position).catch(() => {})
+  if (canSync()) void upload(id, position).catch(() => {})
   return position
 }
 
@@ -64,15 +64,15 @@ export function forgetPositions(keep = new Set<string>()) {
   removePositions(id => !keep.has(id))
 }
 
-export function forgetSyncedPositions() {
-  removePositions(id => !stored(id)?.pending)
+export function pendingProgress() {
+  return Object.keys(localStorage).some(key => key.startsWith(prefix) && stored(key.slice(prefix.length))?.pending)
 }
 
 export async function syncProgress(library: Library) {
   const opened = session()
   forgetPositions(new Set(library.articles.map(article => article.id)))
   for (const article of library.articles) {
-    if (opened !== session()) return
+    if (opened !== session() || !canSync()) return
     const position = stored(article.id)
     if (!position?.pending) continue
     try {

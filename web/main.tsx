@@ -144,7 +144,13 @@ function SignIn({ refresh, back }: { refresh: Refresh, back: () => void }) {
 
 function App() {
   const appearance = useAppearance()
-  const { library, error, offline, copies, refresh, signOut } = useLibrary()
+  const [renew, setRenew] = useState(false)
+  const { library, error, offline, paused, copies, refresh, signOut } = useLibrary()
+
+  if (paused && renew) return <SignIn refresh={async () => {
+    await refresh()
+    setRenew(false)
+  }} back={() => setRenew(false)} />
 
   return (
     <>
@@ -155,7 +161,7 @@ function App() {
         </div>
         <div className="actions">
           {appearance}
-          {library && !isLocal() && !offline && <Settings />}
+          {library && <Settings refresh={refresh} />}
           {library && !isLocal() && (
             <button
               className="lazy-button sign-out"
@@ -167,6 +173,12 @@ function App() {
           )}
         </div>
       </header>
+      {paused && (
+        <div role="status" className="alert">
+          <p>Sync paused. Your library is still available on this device.</p>
+          <button className="lazy-button" onClick={() => setRenew(true)}>Sign in again</button>
+        </div>
+      )}
       {error && (
         <div role="alert" className="alert">
           <p className="lazy-error">{error}</p>

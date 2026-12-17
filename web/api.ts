@@ -16,6 +16,7 @@ export async function request(url: string, init?: RequestInit) {
   const response = await fetch(url, { cache: 'no-store', ...init })
   if (started !== session()) throw new DOMException('Session changed.', 'AbortError')
   if (response.status === 401 && url !== '/api/login' && url !== '/api/logout') {
+    localStorage.setItem('cloudUntil', '0')
     window.dispatchEvent(new Event('expired'))
     throw new ApiError('Sign in again.', 401)
   }
