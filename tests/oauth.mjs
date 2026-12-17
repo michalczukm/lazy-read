@@ -21,6 +21,12 @@ export function withChatGPT(outbound = () => new Response(null, { status: 503 })
     : outbound(request);
 }
 
+export async function connections(owner) {
+  const response = await owner.get("/api/mcp/connections");
+  assert.equal(response.status, 200);
+  return (await response.json()).connections;
+}
+
 export async function register(app, metadata = {}) {
   const response = await app.request("/oauth/register", {
     method: "POST",

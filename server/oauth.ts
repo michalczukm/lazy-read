@@ -5,9 +5,9 @@ import {
 } from "@cloudflare/workers-oauth-provider";
 
 import { readBody } from "./body";
-import { describeClient, showConsent } from "./consent";
+import { clientReference, type ConsentRequest, returnToClient, showConsent } from "./consent";
 import { loginLimit, validPassword } from "./session";
-import { handleMcp, requiredScopes } from "./mcp";
+import { handleMcp, type McpClient, requiredScopes } from "./mcp";
 
 const scopes = [...requiredScopes, "offline_access"];
 // workers-oauth-provider fixes the authorization code lifetime at 600 seconds.
@@ -48,10 +48,13 @@ function authorizationServer(origin: string, issued?: (connection: string, grant
 
 export async function listConnections(db: D1Database) {
   const { results } = await db.prepare(
-    "SELECT connection AS id, name, clientDomain, redirectOrigin, grantId IS NULL AS pending " +
+    "SELECT connection AS id, name, clientId, clientDomain, redirectOrigin, grantId IS NULL AS pending " +
     "FROM mcpConnections WHERE expiresAt > ? ORDER BY name, connection"
-  ).bind(Date.now()).all();
-  return Response.json({ connections: results.map(row => ({ ...row, pending: !!row.pending })) });
+  ).bind(Date.now()).all<{ clientId: string; pending: number }>();
+  const connections = await Promise.all(results.map(async ({ clientId, pending, ...row }) => ({
+    ...row, reference: await clientReference(clientId), pending: !!pending,
+  })));
+  return Response.json({ connections });
 }
 
 export async function revokeConnection(env: Env, ctx: ExecutionContext, origin: string, id: string) {
@@ -93,6 +96,23 @@ async function discoveryLimit(request: Request, env: Env) {
   if (!success) return Response.json({ error: "temporarily_unavailable" }, { status: 429 });
 }
 
+function endpointError(request: Request, response: Response) {
+  const origin = request.headers.get("Origin");
+  if (origin) {
+    response.headers.set("Access-Control-Allow-Origin", origin);
+    response.headers.set("Access-Control-Expose-Headers", "WWW-Authenticate, Retry-After");
+    response.headers.append("Vary", "Origin");
+  }
+  return response;
+}
+
+async function registrationRequest(request: Request) {
+  if (request.headers.get("Content-Type")?.split(";")[0].trim() !== "application/json") return invalid();
+  const body = await readBody(request);
+  if (body instanceof Response) return body;
+  return new Request(request.url, { method: "POST", headers: request.headers, body });
+}
+
 async function tokenRequest(request: Request, resource: string) {
   const form = await readForm(request);
   if (form instanceof Response) return form;
@@ -102,35 +122,51 @@ async function tokenRequest(request: Request, resource: string) {
   return new Request(request.url, { method: "POST", headers: request.headers, body: form });
 }
 
+// KV keys stop at 512 bytes. The provider resolves Basic, JWT and form IDs before this lookup.
+function oauthStore(kv: KVNamespace): KVNamespace {
+  return {
+    get: new Proxy(kv.get, {
+      apply(get, _, args) {
+        const [key] = args;
+        if (typeof key === "string" && key.startsWith("client:") && new TextEncoder().encode(key).length > 512) {
+          return Promise.resolve(null);
+        }
+        return Reflect.apply(get, kv, args);
+      },
+    }),
+    getWithMetadata: kv.getWithMetadata.bind(kv),
+    put: kv.put.bind(kv),
+    list: kv.list.bind(kv),
+    delete: kv.delete.bind(kv),
+  };
+}
+
 export async function oauth(request: Request, env: Env, ctx: ExecutionContext) {
   const { pathname, origin } = new URL(request.url);
   const resource = origin + "/mcp";
+  const providerEnv = { ...env, OAUTH_KV: oauthStore(env.OAUTH_KV) };
   let activation: D1PreparedStatement | undefined;
   const issuer = authorizationServer(origin, (connection, grantId, ttl) => {
     activation = env.DB.prepare(
       "UPDATE mcpConnections SET grantId = ?, expiresAt = ? WHERE connection = ? AND grantId IS NULL"
     ).bind(grantId, Date.now() + ttl * 1000, connection);
   });
-  if (pathname === "/oauth/register" && request.method === "POST") {
-    if (request.headers.get("Content-Type")?.split(";")[0].trim() !== "application/json") return invalid();
-    const body = await readBody(request);
-    if (body instanceof Response) return body;
+  if (request.method === "POST" && (pathname === "/oauth/register" || pathname === "/oauth/token")) {
+    const checked = pathname === "/oauth/register"
+      ? await registrationRequest(request)
+      : await tokenRequest(request, resource);
+    if (checked instanceof Response) return endpointError(request, checked);
     const limited = await discoveryLimit(request, env);
-    if (limited) return limited;
-    return issuer.fetch(new Request(request.url, { method: "POST", headers: request.headers, body }), env, ctx);
-  }
-  if (pathname === "/oauth/token" && request.method === "POST") {
-    const checked = await tokenRequest(request, resource);
-    if (checked instanceof Response) return checked;
-    const limited = await discoveryLimit(request, env);
-    if (limited) return limited;
-    const response = await issuer.fetch(checked, env, ctx);
-    if (response.ok && activation && !(await activation.run()).meta.changes) return invalid("invalid_grant");
+    if (limited) return endpointError(request, limited);
+    const response = await issuer.fetch(checked, providerEnv, ctx);
+    if (response.ok && activation && !(await activation.run()).meta.changes) {
+      return endpointError(request, invalid("invalid_grant"));
+    }
     return response;
   }
   if (pathname === "/oauth/authorize") {
     try {
-      return await authorize(request, issuer.getOAuthApi(env), env);
+      return await authorize(request, issuer.getOAuthApi(providerEnv), env);
     } catch (error) {
       if (error instanceof AuthorizationError || error instanceof CimdFetchError) {
         return new Response("Start a new connection from your MCP client.", { status: 400 });
@@ -139,7 +175,7 @@ export async function oauth(request: Request, env: Env, ctx: ExecutionContext) {
     }
   }
   if (pathname === "/mcp" || pathname === "/.well-known/oauth-protected-resource/mcp") {
-    const mcp = new OAuthResourceServer<Env, { clientId: string; redirectOrigin: string }>({
+    const mcp = new OAuthResourceServer<Env, McpClient>({
       resourceMetadata: { resource, authorization_servers: [origin] },
       requiredScopes,
       validateToken: env => async (audience, token) => {
@@ -154,7 +190,7 @@ export async function oauth(request: Request, env: Env, ctx: ExecutionContext) {
           if (!requiredScopes.every(scope => ctx.auth.scope.includes(scope))) {
             return insufficientScope(ctx.auth, requiredScopes);
           }
-          return handleMcp(request, env, ctx, ctx.props.clientId, ctx.props.redirectOrigin);
+          return handleMcp(request, env, ctx, ctx.props);
         },
       },
     });
@@ -185,23 +221,24 @@ async function authorize(request: Request, api: OAuthHelpers, env: Env) {
   if (form instanceof Response) return form;
   const handle = String(form.get("handle"));
   if (form.get("decision") === "deny") {
-    const { headers } = await api.denyConsent(request, handle);
-    return new Response(null, { status: 302, headers });
+    const { redirectTo, headers } = await api.denyConsent(request, handle);
+    return returnToClient(redirectTo, headers);
   }
   if (form.get("decision") !== "approve") return new Response("Approval required.", { status: 400 });
-  const approved = await api.approveConsent(request, handle);
-  if (approved.request.issuer !== origin) return invalid("invalid_target");
+  const { request: approved, headers } = await api.approveConsent(request, handle);
+  const auth: ConsentRequest = approved;
+  if (auth.issuer !== origin || !auth.identity) return invalid("invalid_target");
   const limited = await loginLimit(request, env);
   if (limited) return new Response(limited, { status: 429 });
   if (!await validPassword(env, form.get("password"))) {
-    return showConsent(api, approved.request, approved.headers);
+    return showConsent(api, auth, headers);
   }
-  const { name, clientDomain, redirectOrigin } = await describeClient(api, approved.request);
+  const { name, clientDomain, redirectOrigin } = auth.identity;
   const connection = crypto.randomUUID();
   const { redirectTo } = await api.completeAuthorization({
-    request: approved.request,
+    request: auth,
     userId: "owner",
-    scope: approved.request.scope,
+    scope: auth.scope,
     metadata: { connection },
     props: { connection },
     revokeExistingGrants: true,
@@ -209,7 +246,6 @@ async function authorize(request: Request, api: OAuthHelpers, env: Env) {
   await env.DB.prepare(
     "INSERT OR REPLACE INTO mcpConnections (clientId, connection, name, clientDomain, redirectOrigin, expiresAt) " +
     "VALUES (?, ?, ?, ?, ?, ?)"
-  ).bind(approved.request.clientId, connection, name, clientDomain, redirectOrigin, Date.now() + codeTTL * 1000).run();
-  approved.headers.set("Location", redirectTo);
-  return new Response(null, { status: 302, headers: approved.headers });
+  ).bind(auth.clientId, connection, name, clientDomain, redirectOrigin, Date.now() + codeTTL * 1000).run();
+  return returnToClient(redirectTo, headers);
 }

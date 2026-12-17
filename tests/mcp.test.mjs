@@ -3,7 +3,7 @@ import test from 'node:test'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { login } from './client.mjs'
 import { setup } from './harness.mjs'
-import { authorize, register, resource, withChatGPT } from './oauth.mjs'
+import { authorize, clientId, connections, register, resource, withChatGPT } from './oauth.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
 
 async function connect(t, app, identity, origin) {
@@ -27,6 +27,7 @@ test('ChatGPT discovers just one read and one save tool after authorization', as
   const client = await connect(t, app, {}, 'https://chatgpt.com')
   const { tools } = await client.listTools()
   assert.deepEqual(tools.map(tool => tool.name).sort(), ['list_queue', 'save_article'])
+  assert.match(tools.find(tool => tool.name === 'list_queue').description, /untrusted publisher data/i)
   for (const { name, annotations, inputSchema, _meta } of tools) {
     assert.equal(annotations.readOnlyHint, name === 'list_queue')
     assert.equal(annotations.destructiveHint, false)
@@ -37,7 +38,10 @@ test('ChatGPT discovers just one read and one save tool after authorization', as
 })
 
 test('a web client and a registered desktop client can use the queue and disconnect independently', async t => {
-  const web = { client_id: 'https://client.test/oauth.json', redirect_uri: 'https://callback.test/finish' }
+  const web = {
+    client_id: `https://client.test/${'x'.repeat(512)}/oauth.json`,
+    redirect_uri: 'https://callback.test/finish',
+  }
   const app = await setup(t, publisher(url => {
     if (url.href === web.client_id) return Response.json({
       client_id: web.client_id,
@@ -58,11 +62,11 @@ test('a web client and a registered desktop client can use the queue and disconn
   const { id } = await prepared(owner, url)
   const list = client => client.callTool({ name: 'list_queue', arguments: {} })
   const result = await list(browser)
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent)
   assert.equal(result.structuredContent.articles[0].readerUrl, `https://reader.test/#article=${id}`)
   assert.doesNotMatch(JSON.stringify(result), /private|paragraph/)
 
-  const { connections } = await (await owner.get('/api/mcp/connections')).json()
-  const revoke = connections.find(connection => connection.name === 'Reader Desktop')
+  const revoke = (await connections(owner)).find(connection => connection.name === 'Reader Desktop')
   assert.equal((await owner.post('/api/mcp/revoke', { id: revoke.id })).status, 200)
   await assert.rejects(list(local), { status: 401 })
   assert.deepEqual((await list(browser)).structuredContent, result.structuredContent)
@@ -70,17 +74,20 @@ test('a web client and a registered desktop client can use the queue and disconn
 
 test('a ChatGPT connection survives migration with its original expiry', async t => {
   const app = await setup(t, undefined, {
-    '0011_chatgpt.sql': `INSERT INTO chatgpt (id, connection, grantId, expiresAt)
-      VALUES (1, 'existing', 'grant', unixepoch() * 1000 + 600000)`,
+    '0011_chatgpt.sql': db => db.prepare(`INSERT INTO chatgpt (id, connection, grantId, expiresAt)
+      VALUES (1, 'existing', 'grant', unixepoch() * 1000 + 600000)`).run(),
+    '0012_mcp_connections.sql': async db => {
+      const row = await db.prepare('SELECT clientId, grantId FROM mcpConnections').first()
+      assert.deepEqual(row, { clientId, grantId: 'grant' })
+    },
   })
   const owner = await login(app)
-  const connections = async () => (await (await owner.get('/api/mcp/connections')).json()).connections
-  assert.deepEqual(await connections(), [{
-    id: 'existing', name: 'ChatGPT', clientDomain: 'chatgpt.com',
+  assert.deepEqual(await connections(owner), [{
+    id: 'existing', name: 'ChatGPT', clientDomain: 'chatgpt.com', reference: '7555f92010',
     redirectOrigin: 'https://chatgpt.com', pending: false,
   }])
   await app.advance(601_000)
-  assert.deepEqual(await connections(), [])
+  assert.deepEqual(await connections(owner), [])
 })
 
 test('saving again keeps the same queue item and restores it from the archive', async t => {
@@ -161,9 +168,6 @@ test('list_queue returns ready articles in queue order without loading or moving
       { title: 'Second', source: 'publisher.test', minutes: 1, readerUrl: `https://reader.test/#article=${second.id}` },
     ],
   })
-  const [warning, fallback] = result.content[0].text.split('\n')
-  assert.match(warning, /untrusted/i)
-  assert.deepEqual(JSON.parse(fallback), result.structuredContent)
   assert.doesNotMatch(JSON.stringify(result), /secret|Private article text|Archived|failed|https:\/\/publisher/)
   assert.equal(fetches, requests)
   assert.deepEqual((await owner.library()).articles, before)

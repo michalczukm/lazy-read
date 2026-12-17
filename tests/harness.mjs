@@ -72,7 +72,7 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
       const sql = await readFile(`migrations/${file}`, "utf8");
       const statements = sql.split(";").filter((part) => part.trim());
       await db.batch(statements.map((statement) => db.prepare(statement)));
-      if (afterMigration[file]) await db.prepare(afterMigration[file]).run();
+      await afterMigration[file]?.(db);
     }
     return {
       url: (await mf.ready).origin,

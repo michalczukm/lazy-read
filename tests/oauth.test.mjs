@@ -3,7 +3,7 @@ import test from "node:test";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { setup } from "./harness.mjs";
 import { beforeRateLimitBurst, login, jsonPost } from "./client.mjs";
-import { authorization, authorize, approve, clientId, consent, exchange, redirect, register, resource, withChatGPT } from "./oauth.mjs";
+import { authorization, authorize, approve, clientId, connections, consent, exchange, redirect, register, resource, withChatGPT } from "./oauth.mjs";
 
 test("MCP advertises its HTTPS resource and support for both client metadata documents and dynamic registration", async t => {
   const { request } = await setup(t);
@@ -33,12 +33,6 @@ test("registration supplies a client ID without granting the client access", asy
   assert.equal((await app.request("/api/library", { headers })).status, 401);
 });
 
-async function connections(owner) {
-  const response = await owner.get("/api/mcp/connections");
-  assert.equal(response.status, 200);
-  return (await response.json()).connections;
-}
-
 test("a desktop client chooses a loopback port and any redirect supplied at exchange must match", async t => {
   const app = await setup(t);
   const owner = await login(app);
@@ -46,10 +40,11 @@ test("a desktop client chooses a loopback port and any redirect supplied at exch
   const code = await approve(app, { ...client, redirect_uri: "http://127.0.0.1:4123/callback" });
   const [pending] = await connections(owner);
   assert.deepEqual(pending, {
-    id: pending.id, name: "Reader Desktop", clientDomain: null,
+    id: pending.id, name: "Reader Desktop", clientDomain: null, reference: pending.reference,
     redirectOrigin: "http://127.0.0.1:4123", pending: true,
   });
   assert.ok(pending.id && pending.id !== client.client_id);
+  assert.match(pending.reference, /^[a-f0-9]{10}$/);
   assert.equal((await exchange(app, { ...code, ...client })).status, 400);
   assert.equal((await exchange(app, { ...code, redirect_uri: "" })).status, 400);
   const response = await exchange(app, code);
@@ -123,7 +118,8 @@ test("the owner can cancel approval before ChatGPT exchanges the code", async t 
   const code = await approve(app);
   const [pending] = await connections(owner);
   assert.deepEqual(pending, {
-    id: pending.id, name: "ChatGPT", clientDomain: "chatgpt.com", redirectOrigin: "https://chatgpt.com", pending: true,
+    id: pending.id, name: "ChatGPT", clientDomain: "chatgpt.com", reference: "7555f92010",
+    redirectOrigin: "https://chatgpt.com", pending: true,
   });
   assert.equal((await exchange(app, { ...code, code_verifier: "a".repeat(43) })).status, 400);
   assert.deepEqual(await connections(owner), [pending]);
@@ -238,21 +234,65 @@ test("malformed client documents fail locally without redirecting the browser", 
   }
 });
 
+test("oversized opaque client IDs fail as unknown clients, including Basic credentials", async t => {
+  const app = await setup(t);
+  const fields = { grant_type: "authorization_code", code: "bad", resource };
+  for (const client_id of ["x".repeat(506), "é".repeat(253)]) {
+    const response = await app.request(authorization("test", { client_id }));
+    assert.equal(response.status, 400);
+    assert.ok(!response.headers.has("location"));
+    const token = await exchange(app, { ...fields, client_id });
+    assert.equal(token.status, 401);
+    assert.equal((await token.json()).error, "invalid_client");
+  }
+  const basic = await app.request("/oauth/token", {
+    method: "POST",
+    headers: { authorization: `Basic ${btoa("x".repeat(506) + ":secret")}` },
+    body: new URLSearchParams(fields),
+  });
+  assert.equal(basic.status, 401);
+  assert.match(basic.headers.get("www-authenticate"), /^Basic/);
+});
+
+test("browser clients can read malformed registration and token errors without opening the owner API", async t => {
+  const app = await setup(t);
+  const headers = { origin: "https://client.test" };
+  for (const path of ["/oauth/register", "/oauth/token"]) {
+    const response = await app.request(path, { method: "POST", headers });
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.get("access-control-allow-origin"), headers.origin);
+    assert.match(response.headers.get("vary"), /Origin/);
+    assert.ok(!response.headers.has("access-control-allow-credentials"));
+  }
+  const owner = await login(app);
+  const response = await app.request("/api/mcp/connections", { headers: { ...headers, cookie: owner.cookie } });
+  assert.equal(response.status, 200);
+  assert.ok(!response.headers.has("access-control-allow-origin"));
+});
+
 test("registration and client discovery are bounded and rate limited per endpoint", async t => {
   const app = await setup(t, withChatGPT());
   const metadata = { redirect_uris: [redirect] };
   const large = await app.request("/oauth/register", jsonPost({ ...metadata, client_name: "a".repeat(17000) }));
   assert.equal(large.status, 413);
   assert.equal((await app.request("/oauth/authorize?" + "x".repeat(17000))).status, 413);
+  const origin = "https://client.test";
   const attempts = [
-    () => app.request("/oauth/register", jsonPost(metadata)),
-    () => app.request(authorization("test")),
-    () => exchange(app, { grant_type: "authorization_code", redirect_uri: redirect, code: "bad" }),
+    [origin, () => app.request("/oauth/register", {
+      method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify(metadata),
+    })],
+    [origin, () => app.request("/oauth/token", {
+      method: "POST", headers: { origin },
+      body: new URLSearchParams({ client_id: clientId, grant_type: "authorization_code", code: "bad", resource }),
+    })],
+    [null, () => app.request(authorization("test"), { headers: { origin } })],
   ];
-  for (const attempt of attempts) {
+  for (const [allowedOrigin, attempt] of attempts) {
     await beforeRateLimitBurst();
     for (let i = 0; i < 5; i++) assert.notEqual((await attempt()).status, 429);
-    assert.equal((await attempt()).status, 429);
+    const limited = await attempt();
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get("access-control-allow-origin"), allowedOrigin);
   }
   assert.ok(await login(app));
 });
