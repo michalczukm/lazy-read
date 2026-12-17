@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Archive, ArrowLeft } from 'lucide-react'
 import type { Article, Reading, Progress } from '../shared'
 import { openReading } from './offline'
-import { api, messageFor } from './api'
+import { messageFor } from './api'
+import { organize } from './library'
 import { articleName } from './ArticleActions'
 import { TextSetting } from './TextSettings'
 import { useReadingPosition } from './useReadingPosition'
@@ -23,7 +24,7 @@ export function Reader({ article, back, appearance, refresh, offline }: ReaderPr
   async function archive() {
     setArchiving(true)
     try {
-      await api('organize', { action: 'archive', id: article.id })
+      await organize({ action: 'archive', id: article.id })
       await refresh()
       back()
     } catch (error) {
@@ -73,7 +74,7 @@ export function Reader({ article, back, appearance, refresh, offline }: ReaderPr
         <button className="lazy-button lazy-button--text back" onClick={back} aria-label="Back">
           <ArrowLeft size={21} aria-hidden="true" /> <span>Back</span>
         </button>
-        <ArticleView offline={offline} url={article.url} frameBlocked={reading?.frameBlocked ?? true} />
+        {article.url && <ArticleView offline={offline} url={article.url} frameBlocked={reading?.frameBlocked ?? true} />}
         <button className="lazy-button lazy-button--icon" aria-label="Text settings"
           aria-expanded={settings} onClick={() => setSettings(!settings)}>Aa</button>
         {appearance}
@@ -91,14 +92,14 @@ export function Reader({ article, back, appearance, refresh, offline }: ReaderPr
           <h1>{articleName(article)}</h1>
           <p className="lazy-note">
             {reading.byline && reading.byline + ' · '}
-            {new URL(article.url).hostname} · {article.minutes} min read
+            {article.url && new URL(article.url).hostname + ' · '}{article.minutes} min read
           </p>
           <div ref={prose} className="prose" dangerouslySetInnerHTML={markup} />
         </article>
       ) : <p role="status">Opening article…</p>}
       {reading && !article.archived && (
         <footer>
-          <button className="lazy-button" disabled={archiving || offline} onClick={archive}>
+          <button className="lazy-button" disabled={archiving} onClick={archive}>
             <Archive size={18} aria-hidden="true" /> Archive article
           </button>
           {archiveError && <p className="lazy-error" role="alert">{archiveError}</p>}

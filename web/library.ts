@@ -1,7 +1,8 @@
-import type { Article, Edit, Reading } from '../shared'
+import type { Article, Edit, Library, Reading } from '../shared'
 import { normalizedUrl, publicUrl } from '../server/url'
-import { ApiError } from './api'
-import { updateLibrary, type DeviceLibrary } from './offline'
+import { api, ApiError } from './api'
+import { pendingProgress, syncProgress } from './progress'
+import { savedCopy, savedLibrary, updateLibrary, type DeviceLibrary } from './offline'
 import { isLocal } from './session'
 
 export type Change = Edit
@@ -83,7 +84,10 @@ function editArticle(library: DeviceLibrary, edit: Edit) {
     priorities.splice(before < 0 ? priorities.length : before, 0, article)
   }
   priorities.forEach((item, index) => { item.upNext = index })
-  queue(library, edit)
+  const { action, id, before } = edit
+  if (action === 'delete') queue(library, { action, id, archived: article.archived, confirmed: true })
+  else if (action === 'move') queue(library, { action, id, before })
+  else queue(library, { action, id })
 }
 
 export async function organize(edit: Edit) {
@@ -99,5 +103,68 @@ export async function retry(id: string) {
     if (article?.status !== 'failed') return
     article.status = 'preparing'
     queue(library, { id, action: 'retry' })
+  })
+}
+
+export async function pending() {
+  return !!(await savedLibrary())?.outbox.length || pendingProgress()
+}
+
+async function flush(active: () => boolean) {
+  while (active()) {
+    const device = await savedLibrary()
+    const change = device?.outbox[0]
+    if (!device || !change || !active()) return
+    const { id, opId } = change
+    let mapped = id
+    if (change.action === 'text') {
+      const article = device.articles.find(item => item.id === id)
+      if (article) {
+        const copy = await savedCopy(id)
+        if (!active()) return
+        if (!copy) {
+          if ((await savedLibrary())?.articles.some(item => item.id === id)) {
+            throw new ApiError('Missing text on this device.', 404)
+          }
+          continue
+        }
+        await api('import', { opId, article, reading: copy.reading, images: {} })
+      }
+    } else {
+      mapped = (await api<{ id: string }>('sync', change)).id
+    }
+    if (!active()) return
+    await updateLibrary(library => {
+      if (!active() || library.outbox[0]?.opId !== opId) return
+      library.outbox.shift()
+      if (mapped === id) return
+      for (const edit of library.outbox) {
+        if (edit.id === id) edit.id = mapped
+        if ('before' in edit && edit.before === id) edit.before = mapped
+      }
+      const article = library.articles.find(a => a.id === id)
+      if (article) article.id = mapped
+    })
+  }
+}
+
+export async function syncCloud(active: () => boolean) {
+  return navigator.locks.request('lazy-read-sync', async () => {
+    await flush(active)
+    if (!active()) return
+    const remote = await api<Library>('library')
+    if (!active()) return
+    const current = await updateLibrary((device, copies) => {
+      if (!active() || device.outbox.length) return
+      const keep = new Set(remote.articles.filter(a => a.status === 'ready').map(a => a.id))
+      for (const article of device.articles) {
+        if (!keep.has(article.id)) void copies.delete(article.id)
+      }
+      device.articles = remote.articles
+      device.expiresAt = remote.expiresAt
+    })
+    if (!active() || current.outbox.length) return
+    await syncProgress(current)
+    return current
   })
 }

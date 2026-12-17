@@ -1,89 +1,84 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Library } from '../shared'
-import { finishSignOut, isLocal, locked, session } from './session'
-import { api, ApiError } from './api'
+import { canSync, expired, finishSignOut, locked, session } from './session'
+import { ApiError } from './api'
 import { forgetLibrary, savedLibrary, syncCopies, type Availability } from './offline'
-import { forgetPositions, forgetSyncedPositions, syncProgress } from './progress'
+import { forgetPositions } from './progress'
+import { syncCloud } from './library'
 import { shellReady } from './register'
 
 export function useLibrary() {
   const [library, setLibrary] = useState<Library | null>()
   const [offline, setOffline] = useState(!navigator.onLine)
+  const [paused, setPaused] = useState(expired)
   const [copies, setCopies] = useState<Availability>({})
   const [error, setError] = useState('')
   const generation = useRef(0)
-  const confirmed = useRef<Library | undefined>(undefined)
+  const polling = useRef<number>(undefined)
 
-  function hide() {
-    generation.current++
-    confirmed.current = undefined
-    setLibrary(null)
-    setCopies({})
-    setError('')
-  }
-
-  function clear() {
-    if (!locked()) localStorage.setItem('session', 'locked')
-    hide()
-    if (session() === 'logout') forgetPositions()
-    else forgetSyncedPositions()
-    void forgetLibrary().catch(() => setError('Clear site data to remove downloads.'))
-  }
-
-  function signOut() {
-    localStorage.setItem('session', 'logout')
-    clear()
-    void finishSignOut()
+  async function signOut() {
+    try {
+      if (!await forgetLibrary()) {
+        setError('You have unsynced changes. Sync before signing out to keep them.')
+        return
+      }
+      localStorage.setItem('session', 'logout')
+      localStorage.removeItem('cloudUntil')
+      forgetPositions()
+      await refresh()
+    } catch {
+      setError('Could not clear this device. Try signing out again.')
+    }
   }
 
   async function refresh() {
-    if (isLocal()) {
-      const local = await savedLibrary() ?? { articles: [], expiresAt: 0 }
-      setLibrary(local)
-      void downloadQueue(local, false, isLocal)
-      setOffline(!navigator.onLine)
-      return
-    }
-    if (locked()) {
-      hide()
-      void finishSignOut()
-      return
-    }
+    window.clearTimeout(polling.current)
     const started = session()
     const run = ++generation.current
     const active = () => run === generation.current && session() === started
     setError('')
-    let current: Library | undefined
-    let online = navigator.onLine
-    let failed = false
-    try {
-      if (online) {
-        current = await api<Library>('library')
-        if (active() && current.expiresAt > Date.now()) await syncProgress(current)
-      }
-    } catch (error) {
-      if (!active()) return
-      failed = error instanceof ApiError
-      online = false
+    setPaused(expired())
+    if (locked()) {
+      setLibrary(null)
+      setCopies({})
+      void finishSignOut()
+      return
     }
-    if (!online) current = confirmed.current ?? await savedLibrary().catch(() => undefined)
-    if (!active()) return
-    setOffline(!online && !failed)
-    if (failed) setError('Could not refresh the library. Try again.')
-    if (!current && !failed) return hide()
-    if (current && current.expiresAt <= Date.now()) return clear()
-    confirmed.current = current
-    setLibrary(current)
-    setCopies({})
-    if (!current || import.meta.env.DEV) return
-    void downloadQueue(current, online, active)
+
+    try {
+      const current = await savedLibrary() ?? { articles: [], expiresAt: 0 }
+      if (!active()) return
+      setLibrary(current)
+      setOffline(!navigator.onLine)
+      void downloadQueue(current, false, active)
+      if (canSync()) void reconcile(active)
+    } catch {
+      if (active()) setError('Could not open this device’s library. Check your storage.')
+    }
+  }
+
+  async function reconcile(active: () => boolean) {
+    const syncing = () => active() && canSync()
+    try {
+      const current = await syncCloud(syncing)
+      if (!syncing() || !current) return
+      localStorage.setItem('cloudUntil', String(current.expiresAt))
+      setLibrary(current)
+      if (current.articles.some(article => article.status === 'preparing')) {
+        polling.current = window.setTimeout(refresh, 1200)
+      }
+      void downloadQueue(current, true, syncing)
+    } catch (error) {
+      if (!active() || expired()) return
+      setOffline(!(error instanceof ApiError))
+      setError(current => current || 'Could not sync. Your changes are saved on this device.')
+    }
   }
 
   async function downloadQueue(current: Library, online: boolean, active: () => boolean) {
-    const unavailable: Availability = Object.fromEntries(current.articles.map(a => [a.id, 'online']))
     try {
       const [ready, state] = await Promise.all([
-        shellReady(),
+        import.meta.env.DEV || shellReady(),
         syncCopies(current, online, active, setCopies),
       ])
       if (!active()) return
@@ -93,9 +88,7 @@ export function useLibrary() {
         setError('Download incomplete. Check your connection and free space.')
       }
     } catch {
-      if (!active()) return
-      setCopies(unavailable)
-      setError('Download incomplete. Check your connection and free space.')
+      if (active()) setError('Download incomplete. Check your connection and free space.')
     }
   }
 
@@ -105,21 +98,23 @@ export function useLibrary() {
       if (!document.hidden) void refresh()
     }
     function onStorage(event: StorageEvent) {
-      if (event.key === 'session') hide()
+      if (event.key === 'session' || event.key === 'cloudUntil') void refresh()
     }
     function onShow(event: PageTransitionEvent) {
       if (event.persisted) resume()
     }
     window.addEventListener('pageshow', onShow)
     window.addEventListener('storage', onStorage)
-    window.addEventListener('expired', clear)
+    window.addEventListener('expired', refresh)
     window.addEventListener('offline', refresh)
     window.addEventListener('online', refresh)
     document.addEventListener('visibilitychange', resume)
     return () => {
+      generation.current++
+      window.clearTimeout(polling.current)
       window.removeEventListener('pageshow', onShow)
       window.removeEventListener('storage', onStorage)
-      window.removeEventListener('expired', clear)
+      window.removeEventListener('expired', refresh)
       window.removeEventListener('offline', refresh)
       window.removeEventListener('online', refresh)
       document.removeEventListener('visibilitychange', resume)
@@ -127,14 +122,16 @@ export function useLibrary() {
   }, [])
 
   useEffect(() => {
-    if (!library || isLocal()) return
-    const expiresAt = library.expiresAt
+    const until = Number(localStorage.getItem('cloudUntil'))
+    if (!library || paused || !until) return
     let timeout: number
     function check() {
       window.clearTimeout(timeout)
-      const left = expiresAt - Date.now()
-      if (left <= 0) clear()
-      else timeout = window.setTimeout(check, Math.min(left, 2_147_483_647))
+      const left = until - Date.now()
+      if (left <= 0) {
+        localStorage.setItem('cloudUntil', '0')
+        void refresh()
+      } else timeout = window.setTimeout(check, Math.min(left, 2_147_483_647))
     }
     check()
     document.addEventListener('visibilitychange', check)
@@ -142,7 +139,7 @@ export function useLibrary() {
       window.clearTimeout(timeout)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [library])
+  }, [library, paused])
 
-  return { library, error, offline, copies, refresh, signOut }
+  return { library, error, offline, paused, copies, refresh, signOut }
 }

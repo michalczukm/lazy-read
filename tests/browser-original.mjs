@@ -23,6 +23,7 @@ try {
   await browser('network', 'route', url, '--body', 'Live river conditions')
   await browser('set', 'viewport', '320', '640')
   await signIn(app.password)
+  await browser('wait', '[aria-label="The high road"]')
   await click('The high road')
   await browser('wait', 'article p')
   assert.equal(await browser('get', 'count', 'nav a[href="' + restricted + '"][target="_blank"]'), '1')

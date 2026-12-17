@@ -1,12 +1,14 @@
 import { openDB, type DBSchema, type IDBPObjectStore } from 'idb'
 import type { Article, Library, Progress, Reading } from '../shared'
 import type { Change } from './library'
-import { isLocal, locked, session } from './session'
-import { localProgress } from './progress'
+import { canSync, locked, session } from './session'
+import { forgetPositions, localProgress, pendingProgress } from './progress'
 import { api, ApiError, request } from './api'
 
 export type DeviceLibrary = Library & { outbox: (Change & { opId: string })[] }
 export type Copy = { reading: Reading, images: Record<string, Blob> }
+export type Snapshot = { articles: Article[], copies: Record<string, Copy> }
+
 interface Device extends DBSchema {
   library: { key: string, value: DeviceLibrary }
   copies: { key: string, value: Copy }
@@ -47,10 +49,44 @@ export async function updateLibrary(change: (library: DeviceLibrary, copies: Cop
   return current
 }
 
+export async function snapshot(): Promise<Snapshot> {
+  const started = session()
+  const tx = (await storage).transaction(['library', 'copies'])
+  const { articles } = normalize(await tx.objectStore('library').get('owner'))
+  const copies: Record<string, Copy> = {}
+  await Promise.all(articles.map(async article => {
+    const copy = await tx.objectStore('copies').get(article.id)
+    if (copy) copies[article.id] = copy
+    const { paragraph, version } = localProgress(article.id, article.progress)
+    article.progress = { paragraph, version }
+  }))
+  if (locked() || started !== session()) throw new DOMException('Session changed.', 'AbortError')
+  return { articles, copies }
+}
+
+export async function replaceLibrary(data: Snapshot, expiresAt = 0): Promise<void> {
+  await updateLibrary((device, copies) => {
+    device.articles = data.articles
+    device.expiresAt = expiresAt
+    device.outbox = []
+    void copies.clear()
+    for (const [id, copy] of Object.entries(data.copies)) void copies.put(copy, id)
+  })
+  forgetPositions()
+}
+
 export async function forgetLibrary() {
-  const db = await storage
-  const tx = db.transaction(['library', 'copies'], 'readwrite')
-  await Promise.all([tx.objectStore('library').clear(), tx.objectStore('copies').clear(), tx.done])
+  const started = session()
+  const tx = (await storage).transaction(['library', 'copies'], 'readwrite')
+  const library = tx.objectStore('library')
+  const current = normalize(await library.get('owner'))
+  if (started !== session() || locked() || current.outbox.length || pendingProgress()) return false
+  await Promise.all([library.clear(), tx.objectStore('copies').clear(), tx.done])
+  return true
+}
+
+export async function savedCopy(id: string) {
+  return (await storage).get('copies', id)
 }
 
 async function download(id: string, active: () => boolean) {
@@ -58,7 +94,7 @@ async function download(id: string, active: () => boolean) {
   let copy = await db.get('copies', id)
   if (!copy) {
     if (!active()) return
-    const reading = await api<Reading>('articles/' + id)
+    const { progress, ...reading } = await api<Reading & { progress: Progress }>('articles/' + id)
     if (!active()) return
     copy = { reading, images: {} }
     await db.put('copies', copy, id)
@@ -84,14 +120,6 @@ export async function syncCopies(
 ) {
   const db = await storage
   const queue = library.articles.filter(article => article.status === 'ready')
-  const ids = new Set(queue.map(article => article.id))
-  if (online) {
-    const saved = await db.getAllKeys('copies')
-    if (!active()) return
-    await Promise.all(saved.filter(id => !ids.has(id)).map(id => db.delete('copies', id)))
-    if (!active()) return
-    await db.put('library', { ...library, outbox: [] }, 'owner')
-  }
   const state: Availability = {}
   for (const { id } of queue) {
     if (!active()) return
@@ -119,9 +147,12 @@ export async function openReading(article: Article, urls: string[]): Promise<Rea
       urls.push(url)
       html = html.replaceAll(`src="${path}"`, `src="${url}"`)
     }
+    if (!canSync()) {
+      for (const path of copy.reading.images) html = html.replaceAll(`src="${path}"`, '')
+    }
     return { ...copy.reading, html, progress: localProgress(article.id, article.progress) }
   }
-  if (isLocal()) throw new ApiError('This article isn’t available on this device.', 404)
+  if (!canSync()) throw new ApiError('This article isn’t available on this device.', 404)
   const reading = await api<Reading & { progress: Progress }>('articles/' + article.id)
   return { ...reading, progress: localProgress(article.id, reading.progress) }
 }

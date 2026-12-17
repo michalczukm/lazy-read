@@ -21,6 +21,8 @@ export function click(name) {
 }
 
 export async function signIn(password) {
+  await browser('wait', '[aria-label=Cloud], input[type=password]')
+  if (await evaluate('!!document.querySelector("[aria-label=Cloud]")')) await click('Cloud')
   await browser('wait', 'input[type=password]')
   await browser('find', 'label', 'Password', 'fill', password)
   await browser('press', 'Enter')

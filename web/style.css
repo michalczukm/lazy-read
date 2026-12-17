@@ -102,7 +102,7 @@ h2 {
   top: calc(50% - 1.5rem);
 }
 .composer {
-  margin: 1.75rem 0;
+  margin: 0 0 1.25rem;
 }
 .composer .field svg {
   position: absolute;
@@ -166,5 +166,68 @@ h2 {
   .entry {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+
+.capture-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.capture-options .lazy-button {
+  font-size: var(--lazy-text-small);
+  padding-inline: 0.5rem;
+}
+.capture-options .paste {
+  margin-left: auto;
+  color: var(--lazy-color-ink);
+  border-color: transparent;
+  background: var(--lazy-color-soft);
+}
+.capture-options .paste:not(:disabled):hover {
+  background: var(--lazy-color-pressed);
+}
+.text-entry {
+  display: grid;
+  gap: 0.5rem;
+}
+.text-entry button {
+  justify-self: end;
+}
+.availability {
+  display: inline-flex;
+  vertical-align: text-bottom;
+  padding-inline-start: 0.2rem;
+}
+.availability.complete {
+  color: var(--lazy-color-accent);
+}
+.duration svg {
+  vertical-align: text-bottom;
+}
+.duration,
+.age {
+  white-space: nowrap;
+}
+.list-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--lazy-color-accent);
+  font-size: 1.125rem;
+  letter-spacing: -0.01em;
+  padding-block: 0.75rem;
+}
+.list-heading svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+section + section .list-heading {
+  margin-top: 1.25rem;
+}
+@media (max-width: 22rem) {
+  .capture-options .paste svg {
+    display: none;
   }
 }

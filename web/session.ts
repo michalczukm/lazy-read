@@ -14,6 +14,15 @@ export function locked() {
   return !session() || session() === 'locked' || session() === 'logout'
 }
 
+export function expired() {
+  const expiry = localStorage.getItem('cloudUntil')
+  return !locked() && !isLocal() && expiry !== null && Number(expiry) <= Date.now()
+}
+
+export function canSync() {
+  return !locked() && !isLocal() && !expired() && navigator.onLine
+}
+
 let revoking: Promise<void> | undefined
 
 export function finishSignOut() {
@@ -33,5 +42,6 @@ export function finishSignOut() {
 export async function signIn(password: FormDataEntryValue | null) {
   await finishSignOut()
   await api('login', { password })
+  localStorage.removeItem('cloudUntil')
   localStorage.setItem('session', crypto.randomUUID())
 }

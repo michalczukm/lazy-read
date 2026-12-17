@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Copy, KeyRound, Plug, Settings as Gear, Share, X } from 'lucide-react'
 import { api, messageFor } from './api'
+import { canSync, isLocal } from './session'
 import './settings.css'
 
-export function Settings() {
+type SettingsProps = { refresh: () => Promise<void> }
+
+export function Settings({ refresh }: SettingsProps) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -15,7 +18,7 @@ export function Settings() {
       >
         <Gear aria-hidden="true" />
       </button>
-      {open && <SettingsDialog close={() => setOpen(false)} />}
+      {open && <SettingsDialog refresh={refresh} close={() => setOpen(false)} />}
     </>
   )
 }
@@ -65,8 +68,31 @@ function useAccess<T>(path: string) {
   return { status, busy, error, setError, update }
 }
 
-function SettingsDialog({ close }: { close: () => void }) {
+function SettingsDialog({ close, refresh }: SettingsProps & { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    dialog.current?.showModal()
+  }, [])
+
+  return (
+    <dialog className="settings" ref={dialog} onClose={close} aria-labelledby="settings-title">
+      <div className="settings-title">
+        <h2 id="settings-title">Settings</h2>
+        <button className="lazy-button lazy-button--icon" aria-label="Close settings"
+          onClick={() => dialog.current?.close()}>
+          <X aria-hidden="true" />
+        </button>
+      </div>
+      <h3 className="lazy-title">{isLocal() ? 'Local library' : 'Cloud library'}</h3>
+      {isLocal()
+        ? <p>This library stays on this device. Clearing site data will remove it.</p>
+        : <button className="lazy-button" onClick={refresh} disabled={!canSync()}>Sync now</button>}
+      {canSync() && <Integrations />}
+    </dialog>
+  )
+}
+
+function Integrations() {
   const { status, busy, error, setError, update } = useAccess<{ active: boolean }>('shortcut/key')
   const active = status?.active
   const [key, setKey] = useState('')
@@ -83,10 +109,6 @@ function SettingsDialog({ close }: { close: () => void }) {
     return { active: !active }
   }
 
-  useEffect(() => {
-    dialog.current?.showModal()
-  }, [])
-
   async function copy() {
     try {
       await navigator.clipboard.writeText(key)
@@ -97,14 +119,7 @@ function SettingsDialog({ close }: { close: () => void }) {
   }
 
   return (
-    <dialog className="settings" ref={dialog} onClose={close} aria-labelledby="settings-title">
-      <div className="settings-title">
-        <h2 id="settings-title">Settings</h2>
-        <button className="lazy-button lazy-button--icon" aria-label="Close settings"
-          onClick={() => dialog.current?.close()}>
-          <X aria-hidden="true" />
-        </button>
-      </div>
+    <>
       <h3 className="lazy-title"><Share size={20} aria-hidden="true" /> iPhone Shortcut</h3>
       <p>Save links from the Share sheet. Your key can add articles, but can’t read your library.</p>
       {active === undefined && busy && <p role="status">Checking key…</p>}
@@ -138,7 +153,7 @@ function SettingsDialog({ close }: { close: () => void }) {
         </ol>
       </details>
       <McpSettings />
-    </dialog>
+    </>
   )
 }
 

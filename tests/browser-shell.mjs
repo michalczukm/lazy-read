@@ -40,11 +40,15 @@ try {
       return send(...args)
     }
   })()`)
+  await click('Settings')
+  await browser('wait', 'dialog[open]')
+  assert.doesNotMatch(await browser('get', 'text', 'dialog'), /MCP|Shortcut|Password/)
+  await click('Close settings')
   await save('https://publisher.test/walk')
   await browser('wait', 'input[type=url]:enabled')
   assert.deepEqual(await evaluate('window.calls'), [], 'Local saves never contact the account')
   await browser('reload')
-  await browser('wait', 'a[href="https://publisher.test/walk"]')
+  await browser('wait', '--fn', 'document.body.innerText.includes("publisher.test/walk")')
   console.log('Offline setup, app shell and fonts passed.')
 } finally {
   await browser('close')
