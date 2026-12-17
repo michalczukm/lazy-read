@@ -1,10 +1,29 @@
-import type { AuthRequest, OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import { AuthorizationError, type AuthRequest, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import tokens from "@lazy/theme/tokens.css?inline";
 import fonts from "@lazy/theme/fonts.css?inline";
 import base from "@lazy/theme/base.css?inline";
 import components from "@lazy/theme/components.css?inline";
 
+function escape(value: string) {
+  return value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
+}
+
+export async function describeClient(api: OAuthHelpers, auth: AuthRequest) {
+  const { clientName, clientDomain, redirectUri, redirectIsLoopback } = await api.describeConsent(auth);
+  const redirect = new URL(redirectUri);
+  // URL parsing accepts hosts containing CSP wildcards and directive separators.
+  for (const host of [clientDomain, redirect.hostname]) {
+    if (host && (host.length > 254 || !/^(?:[a-z0-9.-]+|\[[a-f0-9:]+\])$/i.test(host))) {
+      throw new AuthorizationError("invalid_request", { description: "Invalid client or redirect domain." });
+    }
+  }
+  const clean = clientName.replace(/[\p{Cc}\p{Bidi_Control}]/gu, "").trim();
+  const name = [...clean].slice(0, 80).join("") || "Unnamed client";
+  return { name, clientDomain: clientDomain ?? null, redirectOrigin: redirect.origin, redirectIsLoopback };
+}
+
 export async function showConsent(api: OAuthHelpers, auth: AuthRequest, retry?: Headers) {
+  const { name, clientDomain, redirectOrigin, redirectIsLoopback } = await describeClient(api, auth);
   const { handle, headers } = await api.beginConsent(auth);
   const clearCookie = retry?.get("Set-Cookie");
   if (clearCookie) headers.append("Set-Cookie", clearCookie);
@@ -12,38 +31,45 @@ export async function showConsent(api: OAuthHelpers, auth: AuthRequest, retry?: 
   headers.set("Referrer-Policy", "strict-origin");
   headers.set("Content-Security-Policy",
     "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; style-src 'unsafe-inline'; " +
-    "font-src 'self'; form-action 'self' https://chatgpt.com");
+    `font-src 'self'; form-action 'self' ${redirectOrigin}`);
   const offline = auth.scope.includes("offline_access");
   const html = `<!doctype html>
 <html lang="en" class="lazy-theme"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Connect ChatGPT · lazy-read</title>
+<title>Connect an MCP client · lazy-read</title>
 <style>
   ${tokens}
   ${fonts}
   ${base}
   ${components}
-  main { margin: auto; padding: 6vh 1.25rem; max-width: 32rem }
+  main { margin: auto; padding: 6vh 1.25rem; max-width: 32rem; overflow-wrap: anywhere }
   .lazy-wordmark { font-size: 1.65rem }
   .lazy-heading, form { margin-top: 1.25rem }
   .lazy-heading, .lazy-field-group { margin-bottom: 1rem }
+  p + p { margin-top: .5rem }
+  h2 { margin-top: 1.25rem }
   ul { padding-left: 1.25rem }
   li { margin-block: .75rem }
   code { color: var(--lazy-color-muted); font-size: var(--lazy-text-small) }
 </style></head>
 <body><main>
 <div class="lazy-wordmark">lazy-read<span>.</span></div>
-<h1 class="lazy-heading">Connect ChatGPT?</h1>
-<p>Allow ChatGPT at <strong>chatgpt.com</strong> to</p>
+<h1 class="lazy-heading">Connect <bdi>${escape(name)}</bdi>?</h1>
+${clientDomain
+  ? `<p>Verified client domain <strong>${escape(clientDomain)}</strong></p>`
+  : "<p><strong>Unverified name.</strong> This client chose its own name.</p>"}
+<p>Send the authorization response to <strong>${escape(redirectOrigin)}</strong></p>
+${redirectIsLoopback ? "<p><strong>Local app.</strong> Any app on this device could receive the response. Continue only if you started this connection.</p>" : ""}
+<h2 class="lazy-title">What this client can do</h2>
 <ul>
 <li>See titles, publisher domains, reading times and private reader links for articles in your queue. <code>queue:read</code></li>
 <li>Save public links and return saved articles from the archive to your queue. <code>articles:save</code></li>
 ${offline ? "<li>Stay connected between visits. <code>offline_access</code></li>" : ""}
 </ul>
-<p>You can disconnect in Settings. Your password stays with lazy-read.</p>
+<p>Approving replaces any previous connection for this client only. You can revoke access in Settings. Your password stays with lazy-read.</p>
 <form action="/oauth/authorize" method="post">
-<input type="hidden" name="handle" value="${handle}">
+<input type="hidden" name="handle" value="${escape(handle)}">
 <div class="lazy-field-group">
 <label class="lazy-label" for="password">Owner password</label>
 <input class="lazy-field" type="password" id="password" name="password" autocomplete="current-password" required

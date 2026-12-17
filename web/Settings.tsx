@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Copy, KeyRound, MessageCircle, Settings as Gear, Share, X } from 'lucide-react'
+import { ChevronDown, Copy, KeyRound, Plug, Settings as Gear, Share, X } from 'lucide-react'
 import { api, messageFor } from './api'
 import './settings.css'
 
@@ -20,26 +20,27 @@ export function Settings() {
   )
 }
 
-type Access = { active: boolean, pending?: boolean }
-
-function useAccess(path: string) {
-  const [status, setStatus] = useState<Access>()
+function useAccess<T>(path: string) {
+  const [status, setStatus] = useState<T>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const generation = useRef(0)
   const changing = useRef(false)
 
-  async function update(change?: () => Promise<boolean>) {
+  async function update(change?: () => Promise<T | void>) {
     if (changing.current) return
     const run = ++generation.current
     changing.current = !!change
     setBusy(true)
     setError('')
     try {
-      const next = change ? { active: await change() } : await api<Access>(path)
+      const next = await change?.() ?? await api<T>(path)
       if (run === generation.current) setStatus(next)
     } catch (error) {
-      if (run === generation.current) setError(messageFor(error))
+      if (run === generation.current) {
+        setStatus(undefined)
+        setError(messageFor(error))
+      }
     } finally {
       if (run === generation.current) {
         changing.current = false
@@ -61,12 +62,13 @@ function useAccess(path: string) {
     }
   }, [path])
 
-  return { ...status, busy, error, setError, update }
+  return { status, busy, error, setError, update }
 }
 
 function SettingsDialog({ close }: { close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const { active, busy, error, setError, update } = useAccess('shortcut/key')
+  const { status, busy, error, setError, update } = useAccess<{ active: boolean }>('shortcut/key')
+  const active = status?.active
   const [key, setKey] = useState('')
   const [copied, setCopied] = useState(false)
 
@@ -78,7 +80,7 @@ function SettingsDialog({ close }: { close: () => void }) {
       setKey((await api<{ key: string }>('shortcut/key', {})).key)
       setCopied(false)
     }
-    return !active
+    return { active: !active }
   }
 
   useEffect(() => {
@@ -135,19 +137,31 @@ function SettingsDialog({ close }: { close: () => void }) {
           <li>Show “Saved” only if the response’s <code>ok</code> value is true. Otherwise show the error.</li>
         </ol>
       </details>
-      <ChatGPTSettings />
+      <McpSettings />
     </dialog>
   )
 }
 
-function ChatGPTSettings() {
+type Connection = {
+  id: string
+  name: string
+  clientDomain: string | null
+  redirectOrigin: string
+  pending: boolean
+}
+
+function McpSettings() {
   const url = location.origin + '/mcp'
   const [copyResult, setCopyResult] = useState<'copied' | 'failed'>()
-  const { active, pending, busy, error, update } = useAccess('chatgpt')
+  const { status, busy, error, update } = useAccess<{ connections: Connection[] }>('mcp/connections')
+  const connections = status?.connections
+  const nameCount = new Map<string, number>()
+  for (const { name } of connections ?? []) {
+    nameCount.set(name, (nameCount.get(name) ?? 0) + 1)
+  }
 
-  async function revoke() {
-    await api('chatgpt/revoke', {})
-    return false
+  async function revoke(id: string) {
+    await api('mcp/revoke', { id })
   }
 
   async function copy() {
@@ -160,28 +174,43 @@ function ChatGPTSettings() {
   }
 
   return (
-    <details className="chatgpt">
+    <details className="mcp">
       <summary>
-        <MessageCircle size={20} aria-hidden="true" />
-        <span className="lazy-title">ChatGPT</span>
-        <span className="lazy-note" role="status">
-          {active === undefined ? (error ? 'Unknown' : 'Checking…') : pending ? 'Pending' : active ? 'Connected' : 'Not connected'}
-        </span>
+        <Plug size={20} aria-hidden="true" />
+        <span className="lazy-title">MCP clients</span>
+        <span className="lazy-note" role="status">{connections?.length ?? (error ? 'Unknown' : '…')}</span>
         <ChevronDown size={18} aria-hidden="true" />
       </summary>
       <div className="lazy-field-group">
-        <p>ChatGPT can save public links, restore archived links and see queue titles, sites, reading times and reader links. Article text stays private.</p>
-        {error && <p className="lazy-error" role="alert">{error}</p>}
-        {active === undefined && error && (
+        {error && <>
+          <p className="lazy-error" role="alert">{error}</p>
           <button className="lazy-button" onClick={() => update()}>Try again</button>
+        </>}
+        {!connections && busy && <p role="status">Checking connections…</p>}
+        {connections?.length === 0 && <p role="status">No connections yet.</p>}
+        {!!connections?.length && (
+          <ul aria-label="MCP connections">
+            {connections.map(({ id, name, clientDomain, redirectOrigin, pending }) => {
+              const suffix = nameCount.get(name) === 1 ? '' : ' #' + id.slice(0, 8)
+              return (
+                <li key={id}>
+                  <strong><bdi>{name}</bdi>{suffix}</strong>
+                  <p className="lazy-note">{clientDomain ?? 'Unverified name'}</p>
+                  <p className="lazy-note">Redirect to {redirectOrigin}</p>
+                  <div>
+                    <span role="status">{pending ? 'Pending' : 'Connected'}</span>
+                    <button className="lazy-button" aria-label={`Revoke ${name}${suffix} access`}
+                      disabled={busy} onClick={() => update(() => revoke(id))}>
+                      Revoke
+                    </button>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
         )}
-        {active || pending ? (
-          <button className="lazy-button" disabled={busy} onClick={() => update(revoke)}>
-            Revoke ChatGPT access
-          </button>
-        ) : (
-          <p>In ChatGPT Plugins, add a custom MCP server with this URL. Choose OAuth and approve access in lazy-read.</p>
-        )}
+        <p>Clients can save links, restore archived links and see queue titles, sites, reading times and reader links. Article text stays private.</p>
+        <p>In your MCP client, add this server URL, choose OAuth and approve access in lazy-read.</p>
         <code>{url}</code>
         {copyResult === 'failed' && <p className="lazy-error" role="alert">Select the URL and copy it manually.</p>}
         <button className="lazy-button" aria-live="polite" onClick={copy}>
