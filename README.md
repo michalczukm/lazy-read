@@ -1,21 +1,21 @@
 # lazy-read
 
-Save a public HTTPS article to a private queue by pasting a link or choosing **Share → Save to lazy-read** on iPhone. The [Shortcut setup guide](docs/shortcut.md) explains how to use a separate, revocable save-only key. Open the app online to sync new saves before going offline.
+An iPhone-first reader for public articles and pasted text. Start with **Local** to keep a library on this device without signing in. Choose **Cloud** to sync across devices and use the [iPhone Shortcut](docs/shortcut.md) and [MCP clients](docs/mcp.md) such as Codex CLI or [ChatGPT](docs/chatgpt.md).
 
-Use [MCP clients](docs/mcp.md) such as Codex CLI or [ChatGPT](docs/chatgpt.md) to save links and ask for suggestions from your queue. Manage each connection independently in **Settings → MCP clients**.
+[Reader guide](docs/reader.md) · [Local storage and import research](docs/research/local-first.md)
 
 ## Run locally
 
 Use Node.js 24.22 or later in the 24.x line and pnpm 11.8.0. The project includes the Cloudflare CLI, Vite, React and a pinned [lazy-theme](https://github.com/michalczukm/lazy-theme) with local fonts. Local development needs no Cloudflare login.
 
 1. Run `pnpm install --frozen-lockfile`.
-2. Create a private `.dev.vars` file in the project root. Add one line in the form `OWNER_PASSWORD="your local password"` with a unique, local-only value. Git ignores this file.
+2. For Cloud mode, create a private `.dev.vars` file in the project root. Add one line in the form `OWNER_PASSWORD="your local password"` with a unique, local-only value. Git ignores this file.
 3. Run `pnpm db:migrate` now and after adding migrations. It targets the local D1 database under `.cloudflare/state`.
-4. Run `pnpm dev`, open the printed localhost URL and sign in.
+4. Run `pnpm dev`, open the printed localhost URL and choose Local or Cloud.
 
-To try offline reading, stop `pnpm dev` and run `pnpm preview` after migrating. This builds the app with its service worker and serves it on loopback using the same local database and password. Sign in at the printed preview URL, wait for **Available offline** beside an article, disconnect and reload. The development server skips offline downloads.
+To try offline reading, stop `pnpm dev` and run `pnpm preview` after migrating. This builds the app with its service worker and serves it on loopback using the same local database and password. Choose a mode at the preview URL, wait for the offline checkmark beside an article, disconnect and reload. Use the preview to verify a cold start.
 
-Keep device clocks synchronized. Sessions expire 30 days after sign-in. Secure cookies and offline features need a secure context. Use localhost for desktop development and a trusted HTTPS origin for an iPhone. An HTTP LAN address will not work.
+Keep device clocks synchronized. Cloud sync pauses 30 days after sign-in until the owner authenticates again. Secure cookies and offline features need a secure context. Use localhost for desktop development and a trusted HTTPS origin for an iPhone. An HTTP LAN address will not work.
 
 ## Cloudflare configuration
 

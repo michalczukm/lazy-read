@@ -143,3 +143,18 @@ test("a callback host cannot add a wildcard or a directive to the form policy", 
     assert.doesNotMatch(await response.text(), /<form/);
   }
 });
+
+test("Up next editing is optional and unchecked even when the client requests it", async t => {
+  const app = await setup(t, withChatGPT());
+  for (const scope of ["queue:read articles:save", "queue:read articles:save priorities:write"]) {
+    const { html } = await consent(app, { scope });
+    const { document } = parseHTML(html);
+    const option = document.querySelector('form input[type="checkbox"][name="priorities"]');
+    assert.equal(option?.value, "write");
+    assert.equal(option.hasAttribute("checked"), false);
+    assert.equal(option.hasAttribute("required"), false);
+    assert.match(document.querySelector('label[for="priorities"]').textContent, /Up next/);
+    assert.match(document.body.textContent, /priorities:write/);
+    assert.match(document.body.textContent, /revoke access in Settings/i);
+  }
+});
