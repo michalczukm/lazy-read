@@ -8,6 +8,7 @@ export type Article = {
   upNext: number | null
   progress: Progress
   createdAt: number
+  contentVersion?: number
   status: 'preparing' | 'ready' | 'failed'
   minutes: number | null
 }

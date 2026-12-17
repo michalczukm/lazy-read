@@ -298,12 +298,24 @@ test('time remaining includes the saved block and counts nested text once, keepi
 
 test('pasted text is suggested by reader link without disclosing a title drawn from its first line', async t => {
   const id = crypto.randomUUID()
-  const app = await setup(t, withChatGPT(), {
-    '0013_sync.sql': db => db.prepare(`
-      INSERT INTO articles (id, url, normalizedUrl, title, createdAt, position, status, minutes, reader)
-      VALUES (?, '', ?, 'Private note', 1, 1, 'ready', 1, ?)
-    `).bind(id, id, JSON.stringify({ html: '<p>Private note</p>' })).run(),
-  })
+  const app = await setup(t, withChatGPT())
+  const owner = await login(app)
+  const article = {
+    id, url: '', title: 'Private note', archived: false, upNext: null, createdAt: 1, status: 'ready',
+    minutes: 25, progress: { paragraph: 0, version: 0 },
+  }
+  const reading = {
+    html: '<p>' + 'sunlight '.repeat(5_280) + '</p><p>Private note</p>',
+    images: [], language: 'en', byline: '', frameBlocked: true,
+  }
+  const transfer = async replace => {
+    const body = { opId: crypto.randomUUID(), article, reading, images: {}, replace }
+    assert.equal((await owner.post('/api/import', body)).status, 200)
+  }
+  await transfer()
+  await owner.post('/api/articles/' + id + '/progress', { base: 0, paragraph: 1 })
+  article.progress.paragraph = 2
+  await transfer((await owner.library()).articles[0])
   const client = await connect(t, app)
   const result = await client.callTool({ name: 'list_queue', arguments: {} })
   assert.deepEqual(result.structuredContent, {
