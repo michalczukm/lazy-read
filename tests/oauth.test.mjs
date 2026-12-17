@@ -376,7 +376,7 @@ test("ChatGPT can authenticate the code exchange with a signed client assertion"
   });
   const input = header + "." + payload;
   const signature = sign("RSA-SHA256", Buffer.from(input), privateKey).toString("base64url");
-  const code = await approve(app);
+  const code = await approve(app, {}, { priorities: "write" });
   const send = assertion => app.request("/oauth/token", {
     method: "POST",
     body: new URLSearchParams({
@@ -385,5 +385,26 @@ test("ChatGPT can authenticate the code exchange with a signed client assertion"
     }),
   });
   assert.equal((await send(input + ".bad")).status, 401);
-  assert.equal((await send(input + "." + signature)).status, 200);
+  const response = await send(input + "." + signature);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).scope, "queue:read articles:save offline_access priorities:write");
+});
+
+test("requesting priority access during authorization or refresh cannot grant it without owner consent", async t => {
+  const app = await setup(t, withChatGPT());
+  const scope = "queue:read articles:save offline_access priorities:write";
+  const basic = await authorize(app, { scope });
+  assert.equal(basic.scope, "queue:read articles:save offline_access");
+  const refreshed = await exchange(app, { grant_type: "refresh_token", refresh_token: basic.refresh_token, scope });
+  assert.equal(refreshed.status, 200);
+  assert.equal((await refreshed.json()).scope, basic.scope);
+});
+
+test("Settings identifies approved Up next editors until reauthorization removes that permission", async t => {
+  const app = await setup(t, withChatGPT());
+  const owner = await login(app);
+  await authorize(app, {}, { priorities: "write" });
+  assert.equal((await connections(owner))[0].canEditPriorities, true);
+  await authorize(app);
+  assert.ok(!(await connections(owner))[0].canEditPriorities);
 });
