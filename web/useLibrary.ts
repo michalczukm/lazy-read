@@ -38,7 +38,9 @@ export function useLibrary() {
 
   async function refresh() {
     if (isLocal()) {
-      setLibrary(await savedLibrary() ?? { articles: [], expiresAt: 0 })
+      const local = await savedLibrary() ?? { articles: [], expiresAt: 0 }
+      setLibrary(local)
+      void downloadQueue(local, false, isLocal)
       setOffline(!navigator.onLine)
       return
     }

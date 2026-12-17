@@ -1,6 +1,6 @@
 import type { Library, Progress } from '../shared'
 import { api, ApiError } from './api'
-import { session } from './session'
+import { isLocal, session } from './session'
 
 type Position = Progress & { pending: boolean }
 const prefix = 'position:'
@@ -50,7 +50,7 @@ export function saveProgress(id: string, previous: Progress, paragraph: number) 
   const position = { version, paragraph, pending: true }
   // pagehide can close the page before an asynchronous write completes.
   localStorage.setItem(prefix + id, JSON.stringify(position))
-  if (navigator.onLine) void upload(id, position).catch(() => {})
+  if (!isLocal() && navigator.onLine) void upload(id, position).catch(() => {})
   return position
 }
 

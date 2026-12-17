@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate } from './browser-helpers.mjs'
+import { browser, click, evaluate, save } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 
 const app = await serve()
@@ -32,6 +32,19 @@ try {
   await browser('reload')
   await browser('wait', 'input[type=url]:enabled')
   assert.doesNotMatch(await browser('get', 'text', 'body'), /Sign out|Password/)
+  await evaluate(`(() => {
+    const send = window.fetch
+    window.calls = []
+    window.fetch = (...args) => {
+      if (String(args[0]).startsWith('/api/')) window.calls.push(args[0])
+      return send(...args)
+    }
+  })()`)
+  await save('https://publisher.test/walk')
+  await browser('wait', 'input[type=url]:enabled')
+  assert.deepEqual(await evaluate('window.calls'), [], 'Local saves never contact the account')
+  await browser('reload')
+  await browser('wait', 'a[href="https://publisher.test/walk"]')
   console.log('Offline setup, app shell and fonts passed.')
 } finally {
   await browser('close')

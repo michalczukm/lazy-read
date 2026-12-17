@@ -179,6 +179,7 @@ function App() {
         !error && <main role="status">Opening library…</main>
       ) : library ? (
         <Queue
+          local={isLocal()}
           appearance={appearance}
           articles={library.articles}
           offline={offline}

@@ -1,11 +1,14 @@
-import { openDB, type DBSchema } from 'idb'
+import { openDB, type DBSchema, type IDBPObjectStore } from 'idb'
 import type { Article, Library, Progress, Reading } from '../shared'
+import type { Change } from './library'
+import { isLocal, locked, session } from './session'
 import { localProgress } from './progress'
 import { api, ApiError, request } from './api'
 
-type Copy = { reading: Reading, images: Record<string, Blob> }
+export type DeviceLibrary = Library & { outbox: (Change & { opId: string })[] }
+export type Copy = { reading: Reading, images: Record<string, Blob> }
 interface Device extends DBSchema {
-  library: { key: string, value: Library }
+  library: { key: string, value: DeviceLibrary }
   copies: { key: string, value: Copy }
 }
 
@@ -19,8 +22,29 @@ const storage = openDB<Device>('lazy-read', 1, {
 export type CopyStatus = 'complete' | 'text' | 'online'
 export type Availability = Record<string, CopyStatus>
 
+function normalize(data?: DeviceLibrary): DeviceLibrary {
+  const library = data ?? { articles: [], expiresAt: 0, outbox: [] }
+  library.outbox ??= []
+  for (const article of library.articles) article.upNext ??= null
+  return library
+}
+
 export async function savedLibrary() {
-  return (await storage).get('library', 'owner')
+  const saved = await (await storage).get('library', 'owner')
+  return saved && normalize(saved)
+}
+
+type Copies = IDBPObjectStore<Device, ['library', 'copies'], 'copies', 'readwrite'>
+
+export async function updateLibrary(change: (library: DeviceLibrary, copies: Copies) => void) {
+  const opened = session()
+  const tx = (await storage).transaction(['library', 'copies'], 'readwrite')
+  const store = tx.objectStore('library')
+  const current = normalize(await store.get('owner'))
+  if (locked() || opened !== session()) throw new DOMException('Session changed.', 'AbortError')
+  change(current, tx.objectStore('copies'))
+  await Promise.all([store.put(current, 'owner'), tx.done])
+  return current
 }
 
 export async function forgetLibrary() {
@@ -59,14 +83,14 @@ export async function syncCopies(
   library: Library, online: boolean, active: () => boolean, report: (state: Availability) => void,
 ) {
   const db = await storage
-  const queue = library.articles.filter(article => !article.archived && article.status === 'ready')
+  const queue = library.articles.filter(article => article.status === 'ready')
   const ids = new Set(queue.map(article => article.id))
   if (online) {
     const saved = await db.getAllKeys('copies')
     if (!active()) return
     await Promise.all(saved.filter(id => !ids.has(id)).map(id => db.delete('copies', id)))
     if (!active()) return
-    await db.put('library', library, 'owner')
+    await db.put('library', { ...library, outbox: [] }, 'owner')
   }
   const state: Availability = {}
   for (const { id } of queue) {
@@ -87,13 +111,8 @@ export async function syncCopies(
 }
 
 export async function openReading(article: Article, urls: string[]): Promise<Reading & { progress: Progress }> {
-  try {
-    const reading = await api<Reading & { progress: Progress }>('articles/' + article.id)
-    return { ...reading, progress: localProgress(article.id, reading.progress) }
-  } catch (error) {
-    if (error instanceof ApiError && error.status < 500) throw error
-    const copy = await (await storage).get('copies', article.id)
-    if (!copy) throw error
+  const copy = await (await storage).get('copies', article.id)
+  if (copy) {
     let html = copy.reading.html
     for (const [path, blob] of Object.entries(copy.images)) {
       const url = URL.createObjectURL(blob)
@@ -102,4 +121,7 @@ export async function openReading(article: Article, urls: string[]): Promise<Rea
     }
     return { ...copy.reading, html, progress: localProgress(article.id, article.progress) }
   }
+  if (isLocal()) throw new ApiError('This article isn’t available on this device.', 404)
+  const reading = await api<Reading & { progress: Progress }>('articles/' + article.id)
+  return { ...reading, progress: localProgress(article.id, reading.progress) }
 }
