@@ -1,3 +1,4 @@
+import { readResponse } from "../content/response";
 import { isIP } from "node:net";
 import { publicUrl } from "./url";
 
@@ -52,22 +53,12 @@ export async function fetchRemote(
 
     const response = await fetch(url, {
       headers: { Accept: types.join(", ") },
+      cache: "no-store",
       redirect: "manual",
       signal,
     });
-    const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
-    if (response.status === 200 && type && types.includes(type) && response.body &&
-        Number(response.headers.get("content-length")) <= maxBytes) {
-      const bytes = new Uint8Array(maxBytes);
-      let length = 0;
-      for await (const chunk of response.body) {
-        if (length + chunk.byteLength > maxBytes) throw new Error("Page too large");
-        bytes.set(chunk, length);
-        length += chunk.byteLength;
-      }
-      return { url: url.href, headers: response.headers, bytes: bytes.subarray(0, length), type };
-    }
-    void response.body?.cancel();
+    const result = await readResponse(url, response, types, maxBytes);
+    if (result) return result;
     const location = response.headers.get("location");
     if (!location || ![301, 302, 303, 307, 308].includes(response.status)) break;
     url = publicUrl(new URL(location, url).href);

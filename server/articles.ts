@@ -1,5 +1,6 @@
-import { cleanupImages, saveImages } from "./images";
-import { extract } from "./extract";
+import { cleanupImages } from "./images";
+import { extract } from "../content/extract";
+import { fetchRemote } from "./remote";
 import type { Article, Progress } from "../shared";
 import { priorityJoin } from "./priorities";
 import { receipt, unseen } from "./receipts";
@@ -84,9 +85,12 @@ export async function readArticle(db: D1Database, id: string) {
 async function prepare(env: Env, id: string, url: string, startedAt: number) {
   let uploaded = false;
   try {
-    const { title, minutes, reading, imageUrls } = await extract(url);
-    await saveImages(env.MEDIA, id, startedAt, reading, imageUrls);
-    uploaded = reading.images.length > 0;
+    const { title, minutes, reading } = await extract(url, fetchRemote, async (index, bytes, type) => {
+      const key = `${id}/${startedAt}/${index}`;
+      await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: type } });
+      uploaded = true;
+      return "/api/media/" + key;
+    });
     const body = JSON.stringify(reading);
     // Leave room for metadata and URLs within D1's 2,000,000-byte row limit.
     if (new TextEncoder().encode(body + title).length > 1_500_000) throw new Error("Article too large");

@@ -1,3 +1,6 @@
+import { publicUrl } from "./url";
+import { deviceCopy } from "../content/extract";
+import { fetchRemote } from "./remote";
 import { z } from "zod";
 import { readBody } from "./body";
 import { listConnections, oauth, revokeConnection } from "./oauth";
@@ -53,6 +56,25 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     if (request.headers.get("Content-Type")?.split(";")[0]?.trim() !== "application/json") {
       return error(415, "Send JSON with this request.");
     }
+  }
+  if (route === "POST /api/assist") {
+    if (request.headers.get("cookie") || request.headers.has("authorization")) {
+      return error(403, "Use assistance without credentials.");
+    }
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const url = publicUrl(body.url);
+    if (!url || Object.keys(body).length !== 1) return error(400, "Enter one public HTTPS article URL.");
+    const ip = request.headers.get("CF-Connecting-IP") ?? "local";
+    const check = await env.LIMITER.limit({ key: "assist:" + ip });
+    if (!check.success) return error(429, "Too many imports. Try again in a minute.");
+    const result = await deviceCopy(url.href, fetchRemote).catch(() => null);
+    if (!result) return error(422, "Could not prepare this article.");
+    const { title, minutes, copy } = result;
+    const data = new FormData();
+    data.set("article", JSON.stringify({ title, minutes, reading: copy.reading }));
+    for (const [path, image] of Object.entries(copy.images)) data.set(path, image, "image");
+    return new Response(data);
   }
   if (route === "POST /api/login") {
     const limited = await loginLimit(request, env);
