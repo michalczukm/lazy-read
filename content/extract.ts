@@ -57,16 +57,24 @@ export async function extract(source: string, fetchSource: FetchSource, save: Pa
   if (!clean.body.querySelector("p,li,pre,blockquote") || !clean.body.textContent.trim()) {
     throw new Error("No article text");
   }
-  await collectImages(reading, imageUrls, fetchSource, save);
-  return { title: article.title, minutes: Math.max(1, Math.ceil(article.wordCount / 220)), reading };
+  const blocked = await collectImages(reading, imageUrls, fetchSource, save);
+  // Leave room for metadata and URLs within D1's 2,000,000-byte row limit.
+  if (new TextEncoder().encode(JSON.stringify(reading) + article.title).length > 1_500_000) throw new Error("Article too large");
+  return { title: article.title, minutes: Math.max(1, Math.ceil(article.wordCount / 220)), reading, html, imageUrls, blocked };
 }
 
 export async function deviceCopy(source: string, fetchSource: FetchSource) {
   const images: Record<string, Blob> = {};
-  const { title, minutes, reading } = await extract(source, fetchSource, async (index, bytes, type) => {
+  const { title, minutes, reading, html, imageUrls, blocked } = await extract(source, fetchSource, async (index, bytes, type) => {
     const path = "/local-media/" + index;
     images[path] = new Blob([bytes], { type });
     return path;
   });
-  return { title, minutes, copy: { reading, images } };
+  let fingerprint;
+  if (imageUrls.length) {
+    const source = new TextEncoder().encode(JSON.stringify([title, html, imageUrls]));
+    const digest = await crypto.subtle.digest("SHA-256", source);
+    fingerprint = btoa(String.fromCharCode(...new Uint8Array(digest)));
+  }
+  return { title, minutes, copy: { reading, images }, fingerprint, template: blocked ? html : undefined };
 }

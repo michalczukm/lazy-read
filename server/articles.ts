@@ -92,8 +92,6 @@ async function prepare(env: Env, id: string, url: string, startedAt: number) {
       return "/api/media/" + key;
     });
     const body = JSON.stringify(reading);
-    // Leave room for metadata and URLs within D1's 2,000,000-byte row limit.
-    if (new TextEncoder().encode(body + title).length > 1_500_000) throw new Error("Article too large");
     const result = await env.DB.prepare(`
       UPDATE articles SET status = 'ready', title = ?, minutes = ?, reader = ?
       WHERE id = ? AND startedAt = ?

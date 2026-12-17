@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setup } from './harness.mjs'
 import { beforeRateLimitBurst, jsonPost, login } from './client.mjs'
-import { diagram, illustration, publisher } from './publisher.mjs'
+import { diagram, html, illustration, page, publisher } from './publisher.mjs'
 
 const url = 'https://publisher.test/reading'
 
@@ -61,4 +61,11 @@ test('assistance limits repeated fetches from the same address', async t => {
   await beforeRateLimitBurst()
   const responses = await Promise.all(Array.from({ length: 6 }, () => app.request('/api/assist', jsonPost({ url }))))
   assert.deepEqual(responses.map(r => r.status).sort(), [422, 422, 422, 422, 422, 429])
+})
+
+test('assistance bounds the Reader copy even when escaping expands a small page', async t => {
+  const article = page('Ampersands', '<p>Read the following list ' + '& '.repeat(260_000) + '</p>')
+  const app = await setup(t, publisher(() => html(article)))
+  const response = await app.request('/api/assist', jsonPost({ url }))
+  assert.equal(response.status, 422)
 })

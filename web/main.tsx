@@ -12,6 +12,7 @@ import {
   Moon,
   Sun,
 } from 'lucide-react'
+import { Assistance } from './Assistance'
 import { useLibrary } from './useLibrary'
 import { chooseLocal, isLocal, session, signIn } from './session'
 import { messageFor } from './api'
@@ -72,6 +73,7 @@ function Setup({ refresh }: { refresh: Refresh }) {
           <span>Cloud<small id="cloud-summary">Sign in to sync across devices and connect your tools.</small></span>
         </button>
       </div>
+      <Assistance />
     </main>
   )
 }
