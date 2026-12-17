@@ -11,6 +11,18 @@ _Avoid_: Post, story
 **Library**:
 The reader's private collection of saved **Articles**, including both the **Queue** and the **Archive**.
 
+**Local mode**:
+The reader keeps the **Library** on one device without a server account. The collection is available only on that device.
+_Avoid_: Offline mode, guest session
+
+**Cloud mode**:
+The reader connects the **Library** to a private account for access across devices. Changes are saved on the current device first.
+_Avoid_: Online mode
+
+**Library backup**:
+A portable copy of the **Library** including the saved articles, illustrations, queue order, archive and **Reading progress**.
+_Avoid_: List of links
+
 **Queue**:
 The ordered list of **Articles** the reader wants to read. The reader controls the order.
 _Avoid_: Feed, inbox
