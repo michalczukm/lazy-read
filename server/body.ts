@@ -1,6 +1,6 @@
-export async function readBody(request: Request) {
+export async function readBody(request: Request, limit = 16 * 1024) {
   if (!request.body) return "";
-  const bytes = new Uint8Array(16 * 1024);
+  const bytes = new Uint8Array(limit);
   let length = 0;
   for await (const chunk of request.body) {
     if (length + chunk.length > bytes.length) {
