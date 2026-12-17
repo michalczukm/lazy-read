@@ -3,6 +3,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowRight,
+  Cloud,
+  Smartphone,
   BookOpen,
   Eye,
   EyeOff,
@@ -11,12 +13,13 @@ import {
   Sun,
 } from 'lucide-react'
 import { useLibrary } from './useLibrary'
-import { signIn } from './session'
+import { chooseLocal, isLocal, session, signIn } from './session'
 import { messageFor } from './api'
 import { Queue } from './Queue'
 import { Settings } from './Settings'
 import { Landscape } from './Landscape'
 import './style.css'
+import './mode.css'
 
 function useAppearance() {
   const [dark, setDark] = useState(
@@ -47,7 +50,33 @@ function useAppearance() {
   )
 }
 
-function SignIn({ refresh }: { refresh: () => Promise<void> }) {
+type Refresh = () => Promise<void>
+
+function Setup({ refresh }: { refresh: Refresh }) {
+  const [cloud, setCloud] = useState(!!session())
+  if (cloud) return <SignIn refresh={refresh} back={() => setCloud(false)} />
+  return (
+    <main className="sign-in">
+      <Landscape />
+      <h1>Where should we keep your library?</h1>
+      <p>Read and save offline either way.</p>
+      <div className="modes">
+        <button className="lazy-button" aria-label="Local" aria-describedby="local-summary"
+          onClick={() => { chooseLocal(); void refresh() }}>
+          <Smartphone aria-hidden="true" />
+          <span>Local<small id="local-summary">Only on this device. No account needed.</small></span>
+        </button>
+        <button className="lazy-button" aria-label="Cloud" aria-describedby="cloud-summary"
+          onClick={() => setCloud(true)}>
+          <Cloud aria-hidden="true" />
+          <span>Cloud<small id="cloud-summary">Sign in to sync across devices and connect your tools.</small></span>
+        </button>
+      </div>
+    </main>
+  )
+}
+
+function SignIn({ refresh, back }: { refresh: Refresh, back: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [visible, setVisible] = useState(false)
@@ -72,7 +101,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
     <main className="sign-in">
       <Landscape />
       <h1>Welcome back</h1>
-      <p>{navigator.onLine ? 'Sign in to your private reading queue.' : 'Connect to the internet to sign in.'}</p>
+      <p>{navigator.onLine ? 'Sign in to your Cloud library.' : 'Connect to the internet to sign in.'}</p>
       <form className="lazy-field-group" onSubmit={submit}>
         <label className="lazy-label" htmlFor="password">
           Password
@@ -107,6 +136,7 @@ function SignIn({ refresh }: { refresh: () => Promise<void> }) {
           {busy ? 'Signing in…' : 'Sign in'}{' '}
           <ArrowRight size={20} aria-hidden="true" />
         </button>
+        <button type="button" className="lazy-button lazy-button--text" disabled={busy} onClick={back}>Back</button>
       </form>
     </main>
   )
@@ -125,8 +155,8 @@ function App() {
         </div>
         <div className="actions">
           {appearance}
-          {library && !offline && <Settings />}
-          {library && (
+          {library && !isLocal() && !offline && <Settings />}
+          {library && !isLocal() && (
             <button
               className="lazy-button sign-out"
               onClick={signOut}
@@ -156,7 +186,7 @@ function App() {
           refresh={refresh}
         />
       ) : (
-        <SignIn refresh={refresh} />
+        <Setup refresh={refresh} />
       )}
     </>
   )

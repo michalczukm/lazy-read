@@ -2,8 +2,16 @@ import { api, ApiError, session } from './api'
 
 export { session }
 
+export function isLocal() {
+  return session() === 'local'
+}
+
+export function chooseLocal() {
+  localStorage.setItem('session', 'local')
+}
+
 export function locked() {
-  return session() === 'locked' || session() === 'logout'
+  return !session() || session() === 'locked' || session() === 'logout'
 }
 
 let revoking: Promise<void> | undefined

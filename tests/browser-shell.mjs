@@ -10,15 +10,15 @@ try {
   assert.match(policy, /script-src 'self';/)
   assert.equal(headers.get('X-Content-Type-Options'), 'nosniff')
   await browser('open', app.url)
-  await browser('wait', 'input[type=password]')
+  await browser('wait', '[aria-label=Local]')
   await browser('wait', '--fn', '!!navigator.serviceWorker.controller')
   await evaluate('caches.keys().then(names => Promise.all(names.map(name => caches.delete(name))))')
   await browser('reload')
-  await browser('wait', 'input[type=password]')
+  await browser('wait', '[aria-label=Local]')
   await click('Dark mode')
   await browser('set', 'offline', 'on')
   await browser('reload')
-  await browser('wait', 'input[type=password]')
+  await browser('wait', '[aria-label=Local]')
   assert.equal(await evaluate('getComputedStyle(document.documentElement).colorScheme'), 'dark')
   for (const weight of [400, 600, 700]) {
     assert.equal(
@@ -27,7 +27,12 @@ try {
     )
   }
   assert.ok(await evaluate("fetch('/api/library').then(() => false, () => true)"))
-  console.log('Offline app shell and fonts passed.')
+  await click('Local')
+  await browser('wait', 'input[type=url]:enabled')
+  await browser('reload')
+  await browser('wait', 'input[type=url]:enabled')
+  assert.doesNotMatch(await browser('get', 'text', 'body'), /Sign out|Password/)
+  console.log('Offline setup, app shell and fonts passed.')
 } finally {
   await browser('close')
   await app.close()

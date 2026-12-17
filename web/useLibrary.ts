@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Library } from '../shared'
-import { finishSignOut, locked, session } from './session'
+import { finishSignOut, isLocal, locked, session } from './session'
 import { api, ApiError } from './api'
 import { forgetLibrary, savedLibrary, syncCopies, type Availability } from './offline'
 import { forgetPositions, forgetSyncedPositions, syncProgress } from './progress'
@@ -37,6 +37,11 @@ export function useLibrary() {
   }
 
   async function refresh() {
+    if (isLocal()) {
+      setLibrary(await savedLibrary() ?? { articles: [], expiresAt: 0 })
+      setOffline(!navigator.onLine)
+      return
+    }
     if (locked()) {
       hide()
       void finishSignOut()
@@ -120,7 +125,7 @@ export function useLibrary() {
   }, [])
 
   useEffect(() => {
-    if (!library) return
+    if (!library || isLocal()) return
     const expiresAt = library.expiresAt
     let timeout: number
     function check() {

@@ -1,0 +1,23 @@
+.modes {
+  margin-top: 2rem;
+  display: grid;
+  gap: 1rem;
+}
+.modes .lazy-button {
+  text-align: left;
+  white-space: normal;
+  justify-content: flex-start;
+  gap: 1rem;
+  padding: 1rem;
+  height: auto;
+}
+.modes svg {
+  color: var(--lazy-color-accent);
+  flex-shrink: 0;
+}
+.modes small {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--lazy-color-muted);
+  font-weight: normal;
+}
