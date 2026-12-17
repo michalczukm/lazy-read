@@ -22,6 +22,7 @@
     "@lazy/theme": "github:michalczukm/lazy-theme#4e03501afe2d0df97eceb3545ba1740f30402e4f",
     "@modelcontextprotocol/server": "2.5.0",
     "defuddle": "0.19.13",
+    "fflate": "0.8.4",
     "fuse.js": "7.5.0",
     "idb": "8.0.4",
     "linkedom": "0.18.15",
