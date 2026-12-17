@@ -31,15 +31,15 @@ pnpm exec cf d1 migrations apply "${D1_ID:?set the lazy-read database UUID}"
 pnpm exec cf deploy --prebuilt --secrets-file "$HOME/.config/lazy-read/production.json"
 ```
 
-5. Cloudflare provisions the OAuth KV namespace for this Worker. Confirm that the Worker uses the intended D1, private R2 and dedicated OAuth bindings. Leave public bucket access off. Keep the same HTTPS origin for the PWA, Shortcut and ChatGPT connection. The app shell, login and OAuth discovery endpoints are reachable by visitors. Only an authenticated owner can read the library or approve a connection.
+5. Cloudflare provisions the OAuth KV namespace for this Worker. Confirm that the Worker uses the intended D1, private R2 and dedicated OAuth bindings. Leave public bucket access off. Keep the same HTTPS origin for the PWA, Shortcut and MCP connections. The app shell, login and OAuth discovery endpoints are reachable by visitors. Only an authenticated owner can read the library or approve a connection.
 
 ## Release checks
 
 - Verify an unauthenticated request to `/api/library` returns 401. Confirm `/mcp` challenges an unauthenticated client and identifies the protected resource on this origin.
 - Install the site from Safari using Add to Home Screen. Sign in, configure [the Shortcut](shortcut.md), then save a public URL from Safari and a second app. Confirm only one entry for a repeated URL.
 - Wait for **Available offline** in the installed app. Cold-launch in airplane mode, open a previously unread illustrated article, change the text size and read a few paragraphs. Reconnect and verify the saved position. Check the Original fallback, VoiceOver and sign-out.
-- Approve the two tools from [ChatGPT](chatgpt.md), make a test selection and save, and revoke the connection. Confirm the Shortcut still works.
+- Connect two [MCP clients](mcp.md), make a selection and save, and revoke one client. Confirm the other client and the Shortcut still work.
 
 ## Updates and recovery
 
-Keep the same database, bucket and OAuth namespace across releases. Inspect new migrations before applying them. Check the current Worker version before updating. For an application regression, restore the previous compatible Worker version. A Worker rollback leaves D1, R2 and KV unchanged. Preserve saved articles and verify schema compatibility before rolling back.
+Keep the same database, bucket and OAuth namespace across releases. Migration 0012 moves any existing ChatGPT connection to the per-client table. Apply it in the same release as the updated Worker. Earlier builds expect the old table and cannot manage the migrated grants. Avoid restoring stale grant data when recovering a release. Inspect new migrations before applying them. Check the current Worker version before updating. For an application regression, restore the previous compatible Worker version. A Worker rollback leaves D1, R2 and KV unchanged. Preserve saved articles and verify schema compatibility before rolling back.
