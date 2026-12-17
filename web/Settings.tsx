@@ -164,6 +164,7 @@ type Connection = {
   clientDomain: string | null
   redirectOrigin: string
   pending: boolean
+  canEditPriorities?: boolean
 }
 
 function McpSettings() {
@@ -206,7 +207,7 @@ function McpSettings() {
         {connections?.length === 0 && <p role="status">No connections yet.</p>}
         {!!connections?.length && (
           <ul aria-label="MCP connections">
-            {connections.map(({ id, reference, name, clientDomain, redirectOrigin, pending }) => {
+            {connections.map(({ id, reference, name, clientDomain, redirectOrigin, pending, canEditPriorities }) => {
               const suffix = nameCount.get(name) === 1 ? '' : ' #' + reference
               return (
                 <li key={id}>
@@ -214,6 +215,7 @@ function McpSettings() {
                   <p className="lazy-note">{clientDomain ?? 'Unverified name'}</p>
                   <p className="lazy-note">Client reference {reference}</p>
                   <p className="lazy-note">Redirect to {redirectOrigin}</p>
+                  {canEditPriorities && <p className="lazy-note">Can edit Up next</p>}
                   <div>
                     <span role="status">{pending ? 'Pending' : 'Connected'}</span>
                     <button className="lazy-button" aria-label={`Revoke ${name}${suffix} access`}
@@ -226,8 +228,8 @@ function McpSettings() {
             })}
           </ul>
         )}
-        <p>Clients can save links, restore archived links and see queue titles, sites, reading times and reader links. Article text stays private.</p>
-        <p>In your MCP client, add this server URL, choose OAuth and approve access in lazy-read.</p>
+        <p>Clients can save links, restore archived links and see Inbox titles, sites, time remaining and reader links. Article text stays private.</p>
+        <p>In your MCP client, add this server URL, choose OAuth and approve access in lazy-read. Editing Up next needs separate approval. Revoke a client here to stop access.</p>
         <code>{url}</code>
         {copyResult === 'failed' && <p className="lazy-error" role="alert">Select the URL and copy it manually.</p>}
         <button className="lazy-button" aria-live="polite" onClick={copy}>
