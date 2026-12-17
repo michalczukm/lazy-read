@@ -1,5 +1,5 @@
 import { readBody } from "./body";
-import { chatGPTConnection, oauth } from "./oauth";
+import { listConnections, oauth, revokeConnection } from "./oauth";
 import { saveProgress } from "./progress";
 import { listArticles, readArticle, retryArticle, saveArticle } from "./articles";
 import { cleanupImages, readImage } from "./images";
@@ -28,7 +28,7 @@ async function readJson(request: Request): Promise<Record<string, unknown> | Res
 async function route(request: Request, env: Env, ctx: ExecutionContext) {
   const { pathname, origin, protocol } = new URL(request.url);
   if (pathname === "/mcp" || pathname.startsWith("/oauth/") || pathname.startsWith("/.well-known/")) {
-    if (protocol !== "https:") return error(403, "Use HTTPS to connect ChatGPT.");
+    if (protocol !== "https:") return error(403, "Use HTTPS to connect an MCP client.");
     return oauth(request, env, ctx);
   }
   if (!pathname.startsWith("/api/")) return error(404, "Not found.");
@@ -70,8 +70,12 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     return Response.json({ ok: true });
   }
   if (!owner) return error(401, "Sign in to open your library.");
-  if (route === "GET /api/chatgpt" || route === "POST /api/chatgpt/revoke") {
-    return chatGPTConnection(request, env, ctx);
+  if (route === "GET /api/mcp/connections") return listConnections(env.DB);
+  if (route === "POST /api/mcp/revoke") {
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    if (typeof body.id !== "string" || !body.id) return error(400, "Select a connection.");
+    return revokeConnection(env, ctx, origin, body.id);
   }
   if (route === "GET /api/shortcut/key") {
     return Response.json({ active: await shortcutActive(env.DB) });

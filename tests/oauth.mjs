@@ -21,6 +21,25 @@ export function withChatGPT(outbound = () => new Response(null, { status: 503 })
     : outbound(request);
 }
 
+export async function register(app, metadata = {}) {
+  const response = await app.request("/oauth/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "Reader Desktop",
+      redirect_uris: ["http://127.0.0.1:3456/callback"],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+      ...metadata,
+    }),
+  });
+  assert.equal(response.status, 201);
+  const { client_id, redirect_uris } = await response.json();
+  assert.ok(client_id);
+  return { client_id, redirect_uri: redirect_uris[0] };
+}
+
 export function authorization(verifier, overrides = {}) {
   return "/oauth/authorize?" + new URLSearchParams({
     response_type: "code",
@@ -59,18 +78,21 @@ export function exchange(app, fields) {
   });
 }
 
-export async function approve(app, overrides) {
+export async function approve(app, overrides = {}) {
   const { verifier, decide } = await consent(app, overrides);
   const approved = await decide({ decision: "approve", password: app.password });
   assert.equal(approved.status, 302);
   const callback = new URL(approved.headers.get("location"));
-  assert.equal(callback.origin + callback.pathname, redirect);
+  const expected = new URL(overrides.redirect_uri ?? redirect);
+  assert.equal(callback.origin + callback.pathname, expected.origin + expected.pathname);
+  for (const [name, value] of expected.searchParams) assert.equal(callback.searchParams.get(name), value);
   assert.equal(callback.searchParams.get("iss"), "https://reader.test");
-  assert.equal(callback.searchParams.get("state"), "chatgpt-state");
+  assert.equal(callback.searchParams.get("state"), overrides.state ?? "chatgpt-state");
   assert.ok(callback.searchParams.has("code"));
   return {
     grant_type: "authorization_code",
-    redirect_uri: redirect,
+    ...overrides.client_id && { client_id: overrides.client_id },
+    redirect_uri: overrides.redirect_uri ?? redirect,
     code: callback.searchParams.get("code"),
     code_verifier: verifier,
   };

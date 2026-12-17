@@ -3,9 +3,9 @@ import test from "node:test";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { setup } from "./harness.mjs";
 import { beforeRateLimitBurst, login, jsonPost } from "./client.mjs";
-import { authorization, authorize, approve, clientId, consent, exchange, redirect, resource, withChatGPT } from "./oauth.mjs";
+import { authorization, authorize, approve, clientId, consent, exchange, redirect, register, resource, withChatGPT } from "./oauth.mjs";
 
-test("MCP advertises its HTTPS resource and ChatGPT-compatible OAuth without open registration", async t => {
+test("MCP advertises its HTTPS resource and support for both client metadata documents and dynamic registration", async t => {
   const { request } = await setup(t);
   const challenge = await request("/mcp", { method: "POST" });
   assert.equal(challenge.status, 401);
@@ -19,11 +19,68 @@ test("MCP advertises its HTTPS resource and ChatGPT-compatible OAuth without ope
   assert.equal(issuer.issuer, "https://reader.test");
   assert.equal(issuer.authorization_endpoint, "https://reader.test/oauth/authorize");
   assert.equal(issuer.token_endpoint, "https://reader.test/oauth/token");
-  assert.equal(issuer.registration_endpoint, undefined);
+  assert.equal(issuer.registration_endpoint, "https://reader.test/oauth/register");
   assert.deepEqual(issuer.code_challenge_methods_supported, ["S256"]);
   assert.equal(issuer.client_id_metadata_document_supported, true);
   assert.equal(issuer.authorization_response_iss_parameter_supported, true);
-  assert.equal((await request("/oauth/register", jsonPost({}))).status, 404);
+});
+
+test("registration supplies a client ID without granting the client access", async t => {
+  const app = await setup(t);
+  const { client_id } = await register(app);
+  const headers = { authorization: `Bearer ${client_id}` };
+  assert.equal((await app.request("/mcp", { headers })).status, 401);
+  assert.equal((await app.request("/api/library", { headers })).status, 401);
+});
+
+async function connections(owner) {
+  const response = await owner.get("/api/mcp/connections");
+  assert.equal(response.status, 200);
+  return (await response.json()).connections;
+}
+
+test("a desktop client chooses a loopback port and any redirect supplied at exchange must match", async t => {
+  const app = await setup(t);
+  const owner = await login(app);
+  const client = await register(app);
+  const code = await approve(app, { ...client, redirect_uri: "http://127.0.0.1:4123/callback" });
+  const [pending] = await connections(owner);
+  assert.deepEqual(pending, {
+    id: pending.id, name: "Reader Desktop", clientDomain: null,
+    redirectOrigin: "http://127.0.0.1:4123", pending: true,
+  });
+  assert.ok(pending.id && pending.id !== client.client_id);
+  assert.equal((await exchange(app, { ...code, ...client })).status, 400);
+  assert.equal((await exchange(app, { ...code, redirect_uri: "" })).status, 400);
+  const response = await exchange(app, code);
+  assert.equal(response.status, 200);
+  assert.ok((await response.json()).refresh_token);
+  assert.deepEqual(await connections(owner), [{ ...pending, pending: false }]);
+
+  const next = await approve(app, client);
+  delete next.redirect_uri;
+  assert.equal((await exchange(app, next)).status, 200);
+});
+
+test("a confidential registered client must authenticate at the token endpoint", async t => {
+  const app = await setup(t);
+  const redirect_uri = "https://client.test/finish";
+  const registration = await app.request("/oauth/register", jsonPost({
+    token_endpoint_auth_method: "client_secret_basic", redirect_uris: [redirect_uri],
+  }));
+  assert.equal(registration.status, 201);
+  const { client_id, client_secret } = await registration.json();
+  const { code, code_verifier } = await approve(app, { client_id, redirect_uri, scope: "queue:read articles:save" });
+  const send = secret => app.request("/oauth/token", {
+    method: "POST",
+    headers: { authorization: `Basic ${btoa(client_id + ":" + secret)}`, origin: "https://client.test" },
+    body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier, redirect_uri, resource }),
+  });
+  assert.equal((await send("wrong")).status, 401);
+  const response = await send(client_secret);
+  assert.equal(response.status, 200);
+  assert.ok(response.headers.has("access-control-allow-origin"));
+  assert.ok((await response.json()).access_token);
 });
 
 test("the owner sees the exact access and can decline without sharing a password", async t => {
@@ -64,46 +121,48 @@ test("the owner can cancel approval before ChatGPT exchanges the code", async t 
   const app = await setup(t, withChatGPT());
   const owner = await login(app);
   const code = await approve(app);
-  const status = async () => (await owner.get("/api/chatgpt")).json();
-  assert.deepEqual(await status(), { active: false, pending: true });
+  const [pending] = await connections(owner);
+  assert.deepEqual(pending, {
+    id: pending.id, name: "ChatGPT", clientDomain: "chatgpt.com", redirectOrigin: "https://chatgpt.com", pending: true,
+  });
   assert.equal((await exchange(app, { ...code, code_verifier: "a".repeat(43) })).status, 400);
-  assert.deepEqual(await status(), { active: false, pending: true });
-  assert.equal((await owner.post("/api/chatgpt/revoke")).status, 200);
-  assert.deepEqual(await status(), { active: false });
+  assert.deepEqual(await connections(owner), [pending]);
+  assert.equal((await owner.post("/api/mcp/revoke", { id: pending.id })).status, 200);
+  assert.deepEqual(await connections(owner), []);
   assert.equal((await exchange(app, code)).status, 400);
 });
 
 test("unused approvals and access without offline permission expire after ten minutes", async t => {
   const app = await setup(t, withChatGPT());
   const owner = await login(app);
-  const status = async () => (await owner.get("/api/chatgpt")).json();
   const code = await approve(app);
   await app.advance(601_000);
-  assert.deepEqual(await status(), { active: false });
+  assert.deepEqual(await connections(owner), []);
   assert.equal((await exchange(app, code)).status, 400);
 
   await authorize(app, { scope: "queue:read articles:save" });
-  assert.deepEqual(await status(), { active: true });
+  assert.equal((await connections(owner))[0].pending, false);
   await app.advance(1_202_000);
-  assert.deepEqual(await status(), { active: false });
+  assert.deepEqual(await connections(owner), []);
 });
 
 test("only the owner's browser can disconnect ChatGPT independently of the Shortcut", async t => {
   const app = await setup(t, withChatGPT());
   const owner = await login(app);
-  const status = async () => (await owner.get("/api/chatgpt")).json();
-  assert.deepEqual(await status(), { active: false });
+  assert.deepEqual(await connections(owner), []);
   const { key } = await (await owner.post("/api/shortcut/key")).json();
   const tokens = await authorize(app);
-  assert.deepEqual(await status(), { active: true });
+  assert.equal((await connections(owner))[0].pending, false);
   const headers = { authorization: `Bearer ${tokens.access_token}` };
-  const disconnect = "/api/chatgpt/revoke";
-  assert.equal((await app.request("/api/chatgpt", { headers })).status, 401);
+  const disconnect = "/api/mcp/revoke";
+  const { id } = (await connections(owner))[0];
+  assert.equal((await app.request("/api/mcp/connections", { headers })).status, 401);
   assert.equal((await app.request("/api/library", { headers })).status, 401);
-  assert.equal((await app.request(disconnect, jsonPost({}))).status, 401);
+  assert.equal((await app.request(disconnect, jsonPost({ id }))).status, 401);
   assert.equal((await app.request("/mcp", { headers: { authorization: `Bearer ${key}` } })).status, 401);
-  assert.equal((await owner.post(disconnect)).status, 200);
-  assert.deepEqual(await status(), { active: false });
+  assert.equal((await owner.post(disconnect)).status, 400);
+  assert.equal((await owner.post(disconnect, { id })).status, 200);
+  assert.deepEqual(await connections(owner), []);
   assert.deepEqual(await (await owner.get("/api/shortcut/key")).json(), { active: true });
   assert.equal((await app.request("/mcp", { headers })).status, 401);
   const refreshed = await exchange(app, { grant_type: "refresh_token", refresh_token: tokens.refresh_token });
@@ -116,9 +175,9 @@ test("the owner can see and disconnect ChatGPT even when KV cleanup fails", asyn
   const owner = await login(app);
   const tokens = await authorize(app);
   await app.advance(1_000, { failOAuthKV: true });
-  assert.deepEqual(await (await owner.get("/api/chatgpt")).json(), { active: true });
-  assert.equal((await owner.post("/api/chatgpt/revoke")).status, 200);
-  assert.deepEqual(await (await owner.get("/api/chatgpt")).json(), { active: false });
+  const [{ id }] = await connections(owner);
+  assert.equal((await owner.post("/api/mcp/revoke", { id })).status, 200);
+  assert.deepEqual(await connections(owner), []);
 
   await app.advance(2_000);
   const headers = { authorization: `Bearer ${tokens.access_token}` };
@@ -127,28 +186,82 @@ test("the owner can see and disconnect ChatGPT even when KV cleanup fails", asyn
   assert.equal((await refreshed.json()).error, "invalid_grant");
 });
 
-test("only the exact ChatGPT client and callback can trigger client discovery", async t => {
-  let lookups = 0;
-  const app = await setup(t, request => {
-    lookups++;
-    return withChatGPT()(request);
+test("replacing one client rejects its previous grant and a stale disconnect cannot revoke its replacement", async t => {
+  const app = await setup(t, withChatGPT());
+  const owner = await login(app);
+  const desktop = await register(app);
+  const first = await authorize(app, desktop);
+  const [previous] = await connections(owner);
+  const chat = await authorize(app);
+  const replacement = await authorize(app, desktop);
+  assert.equal((await owner.post("/api/mcp/revoke", { id: previous.id })).status, 200);
+  const active = await connections(owner);
+  assert.equal(active.length, 2);
+  assert.ok(active.every(client => client.id !== previous.id && !client.pending));
+  const refresh = (tokens, client_id) => exchange(app, {
+    grant_type: "refresh_token", client_id, refresh_token: tokens.refresh_token,
   });
-  const malicious = "https://other.test/client.json";
-  for (const fields of [{ client_id: malicious }, { redirect_uri: redirect + "/other" }]) {
+  const headers = { authorization: `Bearer ${first.access_token}` };
+  assert.equal((await app.request("/mcp", { headers })).status, 401);
+  assert.equal((await refresh(replacement, desktop.client_id)).status, 200);
+  assert.equal((await refresh(chat, clientId)).status, 200);
+});
+
+test("only registered HTTPS or loopback redirects can receive consent", async t => {
+  const app = await setup(t, withChatGPT());
+  for (const uri of ["http://app.test/callback", "https://user@app.test/callback", "https://app.test/#fragment"]) {
+    const response = await app.request("/oauth/register", jsonPost({ redirect_uris: [uri] }));
+    assert.equal(response.status, 400);
+    assert.ok(!response.headers.has("location"));
+  }
+  const desktop = await register(app);
+  for (const fields of [
+    { client_id: "unregistered" }, { redirect_uri: redirect + "/other" },
+    { ...desktop, redirect_uri: "http://127.0.0.1:3456/other" },
+    { ...desktop, redirect_uri: "http://localhost:3456/callback" },
+  ]) {
     const response = await app.request(authorization("test", fields));
     assert.equal(response.status, 400);
     assert.ok(!response.headers.has("location"));
-    const token = await exchange(app, { grant_type: "authorization_code", ...fields });
-    assert.equal(token.status, 400);
   }
-  assert.equal(lookups, 0);
+});
+
+test("malformed client documents fail locally without redirecting the browser", async t => {
+  const app = await setup(t, request => {
+    if (request.url.endsWith("/invalid")) return new Response("bad json");
+    return Response.json({ client_id: clientId, redirect_uris: [redirect] });
+  });
+  for (const client_id of ["https://client.test/invalid", "https://client.test/mismatch"]) {
+    const response = await app.request(authorization("test", { client_id }));
+    assert.equal(response.status, 400);
+    assert.ok(!response.headers.has("location"));
+  }
+});
+
+test("registration and client discovery are bounded and rate limited per endpoint", async t => {
+  const app = await setup(t, withChatGPT());
+  const metadata = { redirect_uris: [redirect] };
+  const large = await app.request("/oauth/register", jsonPost({ ...metadata, client_name: "a".repeat(17000) }));
+  assert.equal(large.status, 413);
+  assert.equal((await app.request("/oauth/authorize?" + "x".repeat(17000))).status, 413);
+  const attempts = [
+    () => app.request("/oauth/register", jsonPost(metadata)),
+    () => app.request(authorization("test")),
+    () => exchange(app, { grant_type: "authorization_code", redirect_uri: redirect, code: "bad" }),
+  ];
+  for (const attempt of attempts) {
+    await beforeRateLimitBurst();
+    for (let i = 0; i < 5; i++) assert.notEqual((await attempt()).status, 429);
+    assert.equal((await attempt()).status, 429);
+  }
+  assert.ok(await login(app));
 });
 
 test("consent requires both scopes, S256 and one exact HTTPS resource", async t => {
   const app = await setup(t, withChatGPT());
   for (const fields of [
     { scope: "queue:read" }, { scope: "queue:read articles:save archive:read" },
-    { code_challenge_method: "plain" }, { code_challenge: "" },
+    { state: "" }, { code_challenge_method: "plain" }, { code_challenge: "" },
     { resource: "" }, { resource: resource + "/extra" }, { resource: "https://other.test/mcp" },
   ]) {
     assert.equal((await app.request(authorization("test", fields))).status, 400);
@@ -194,7 +307,7 @@ test("owner approval is explicit, browser-bound and single-use", async t => {
   assert.ok(retry.includes('name="handle"'));
   assert.ok(!retry.includes("wrong"));
   assert.equal((await decide(allow)).status, 400);
-  assert.deepEqual(await (await owner.get("/api/chatgpt")).json(), { active: false });
+  assert.deepEqual(await connections(owner), []);
 });
 
 test("the password limit is shared by sign-in and consent", async t => {
