@@ -14,7 +14,7 @@ const { outputFiles } = await build({
   external: ["node:*", "cloudflare:*"],
 });
 
-async function start(outbound = () => new Response(null, { status: 503 }), browser = false) {
+async function start(outbound = () => new Response(null, { status: 503 }), browser = false, afterMigration = {}) {
   function options(offset = 0, { failMediaDeletes = false, failOAuthKV = false } = {}) {
     const clock = offset ? `{ const now = Date.now; Date.now = () => now() + ${offset} }\n` : "";
     const contents = clock + outputFiles[0].text;
@@ -72,6 +72,7 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
       const sql = await readFile(`migrations/${file}`, "utf8");
       const statements = sql.split(";").filter((part) => part.trim());
       await db.batch(statements.map((statement) => db.prepare(statement)));
+      if (afterMigration[file]) await db.prepare(afterMigration[file]).run();
     }
     return {
       url: (await mf.ready).origin,
@@ -93,8 +94,8 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
   }
 }
 
-export async function setup(t, outbound) {
-  const app = await start(outbound);
+export async function setup(t, outbound, afterMigration) {
+  const app = await start(outbound, false, afterMigration);
   t.after(app.close);
   return app;
 }

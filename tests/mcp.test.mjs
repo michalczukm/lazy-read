@@ -3,15 +3,17 @@ import test from 'node:test'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { login } from './client.mjs'
 import { setup } from './harness.mjs'
-import { authorize, resource, withChatGPT } from './oauth.mjs'
+import { authorize, register, resource, withChatGPT } from './oauth.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
 
-async function connect(t, app) {
-  const { access_token } = await authorize(app)
+async function connect(t, app, identity, origin) {
+  const { access_token } = await authorize(app, identity)
+  const headers = { authorization: `Bearer ${access_token}` }
+  if (origin) headers.origin = origin
   const client = new Client({ name: 'reader-test', version: '1' })
   t.after(() => client.close())
   await client.connect(new StreamableHTTPClientTransport(new URL(resource), {
-    requestInit: { headers: { authorization: `Bearer ${access_token}` } },
+    requestInit: { headers },
     fetch: app.request,
   }))
   return client
@@ -22,7 +24,7 @@ test('ChatGPT discovers just one read and one save tool after authorization', as
   const owner = await login(app)
   assert.equal((await owner.post('/mcp', { method: 'tools/list' })).status, 401)
 
-  const client = await connect(t, app)
+  const client = await connect(t, app, {}, 'https://chatgpt.com')
   const { tools } = await client.listTools()
   assert.deepEqual(tools.map(tool => tool.name).sort(), ['list_queue', 'save_article'])
   for (const { name, annotations, inputSchema, _meta } of tools) {
@@ -32,6 +34,53 @@ test('ChatGPT discovers just one read and one save tool after authorization', as
     assert.equal(inputSchema.additionalProperties, false)
     assert.deepEqual(_meta.securitySchemes, [{ type: 'oauth2', scopes: ['queue:read', 'articles:save'] }])
   }
+})
+
+test('a web client and a registered desktop client can use the queue and disconnect independently', async t => {
+  const web = { client_id: 'https://client.test/oauth.json', redirect_uri: 'https://callback.test/finish' }
+  const app = await setup(t, publisher(url => {
+    if (url.href === web.client_id) return Response.json({
+      client_id: web.client_id,
+      client_name: 'Web Reader',
+      redirect_uris: [web.redirect_uri],
+      token_endpoint_auth_method: 'none',
+    })
+    return html(page('A short read', '<p>This paragraph appears only in the reader.</p>'))
+  }))
+  const owner = await login(app)
+  const desktop = await register(app)
+  const browser = await connect(t, app, web, 'https://client.test')
+  const local = await connect(t, app, desktop, 'http://127.0.0.1:3456')
+
+  const url = 'https://publisher.test/article?private=value'
+  const saved = await local.callTool({ name: 'save_article', arguments: { url } })
+  assert.ok(!saved.isError)
+  const { id } = await prepared(owner, url)
+  const list = client => client.callTool({ name: 'list_queue', arguments: {} })
+  const result = await list(browser)
+  assert.equal(result.structuredContent.articles[0].readerUrl, `https://reader.test/#article=${id}`)
+  assert.doesNotMatch(JSON.stringify(result), /private|paragraph/)
+
+  const { connections } = await (await owner.get('/api/mcp/connections')).json()
+  const revoke = connections.find(connection => connection.name === 'Reader Desktop')
+  assert.equal((await owner.post('/api/mcp/revoke', { id: revoke.id })).status, 200)
+  await assert.rejects(list(local), { status: 401 })
+  assert.deepEqual((await list(browser)).structuredContent, result.structuredContent)
+})
+
+test('a ChatGPT connection survives migration with its original expiry', async t => {
+  const app = await setup(t, undefined, {
+    '0011_chatgpt.sql': `INSERT INTO chatgpt (id, connection, grantId, expiresAt)
+      VALUES (1, 'existing', 'grant', unixepoch() * 1000 + 600000)`,
+  })
+  const owner = await login(app)
+  const connections = async () => (await (await owner.get('/api/mcp/connections')).json()).connections
+  assert.deepEqual(await connections(), [{
+    id: 'existing', name: 'ChatGPT', clientDomain: 'chatgpt.com',
+    redirectOrigin: 'https://chatgpt.com', pending: false,
+  }])
+  await app.advance(601_000)
+  assert.deepEqual(await connections(), [])
 })
 
 test('saving again keeps the same queue item and restores it from the archive', async t => {
@@ -112,7 +161,9 @@ test('list_queue returns ready articles in queue order without loading or moving
       { title: 'Second', source: 'publisher.test', minutes: 1, readerUrl: `https://reader.test/#article=${second.id}` },
     ],
   })
-  assert.match(result.content[0].text, /untrusted/i)
+  const [warning, fallback] = result.content[0].text.split('\n')
+  assert.match(warning, /untrusted/i)
+  assert.deepEqual(JSON.parse(fallback), result.structuredContent)
   assert.doesNotMatch(JSON.stringify(result), /secret|Private article text|Archived|failed|https:\/\/publisher/)
   assert.equal(fetches, requests)
   assert.deepEqual((await owner.library()).articles, before)
@@ -140,8 +191,10 @@ test('the reading time limit applies before the article count limit', async t =>
 })
 
 test('a valid bearer cannot bypass the origin and request size checks', async t => {
-  const app = await setup(t, withChatGPT())
-  const { access_token } = await authorize(app)
+  const app = await setup(t)
+  const desktop = await register(app)
+  const { access_token } = await authorize(app, desktop)
+  const local = 'http://127.0.0.1:3456'
   const list = (origin, padding = '') => app.request('/mcp', {
     method: 'POST',
     headers: {
@@ -152,10 +205,14 @@ test('a valid bearer cannot bypass the origin and request size checks', async t 
     },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + padding,
   })
-  assert.equal((await list('https://chatgpt.com.evil.test')).status, 403)
-  assert.equal((await list('https://chatgpt.com', ' '.repeat(16 * 1024))).status, 413)
-  const response = await list('https://chatgpt.com')
+  for (const origin of ['null', '*', 'https://chatgpt.com', 'http://localhost:3456', 'http://127.0.0.1:3457']) {
+    assert.equal((await list(origin)).status, 403)
+  }
+  assert.equal((await list('https://reader.test')).status, 200)
+  assert.equal((await list(local, ' '.repeat(16 * 1024))).status, 413)
+  const response = await list(local)
   assert.equal(response.status, 200)
+  assert.equal(response.headers.get('access-control-allow-origin'), local)
   assert.match(response.headers.get('cache-control'), /no-store/)
   assert.match(await response.text(), /list_queue/)
 })
