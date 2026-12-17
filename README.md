@@ -2,7 +2,7 @@
 
 Save a public HTTPS article to a private queue by pasting a link or choosing **Share → Save to lazy-read** on iPhone. The [Shortcut setup guide](docs/shortcut.md) explains how to use a separate, revocable save-only key. Open the app online to sync new saves before going offline.
 
-You can also [connect ChatGPT](docs/chatgpt.md) to save links and ask for suggestions from your queue.
+Use [MCP clients](docs/mcp.md) such as Codex CLI or [ChatGPT](docs/chatgpt.md) to save links and ask for suggestions from your queue. Manage each connection independently in **Settings → MCP clients**.
 
 ## Run locally
 
