@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { browser, click, evaluate } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
-import { approve, exchange, register, withChatGPT } from './oauth.mjs'
+import { approve, consent, exchange, register, withChatGPT } from './oauth.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
 
 const title = 'A winter walk'
@@ -16,6 +16,7 @@ const connection = name => `[...document.querySelectorAll("dialog li")].find(li 
   li.innerText.includes(${JSON.stringify(name)}))`
 const waitForStatus = (name, status) => browser('wait', '--fn',
   `${connection(name)}?.querySelector('[role=status]')?.innerText === ${JSON.stringify(status)}`)
+const reference = /Client reference ([a-f0-9]{10})\b/
 
 try {
   const owner = await login(app)
@@ -58,6 +59,9 @@ try {
   await browser('network', 'route', '**/api/mcp/connections', '--abort')
   await click('Settings')
   await inSettings('Create key')
+  const targetHeight = await evaluate(`[...document.querySelectorAll('dialog summary')]
+    .find(summary => summary.innerText.includes('MCP clients')).getBoundingClientRect().height`)
+  assert.ok(targetHeight >= 48, `MCP clients tap target is only ${targetHeight}px tall`)
   await browser('find', 'text', 'MCP clients', 'click')
   await inSettings('Try again')
   await browser('network', 'unroute')
@@ -81,10 +85,14 @@ try {
   await evaluate("window.dispatchEvent(new Event('focus'))")
   await waitForStatus('ChatGPT', 'Connected')
   await waitForStatus('Reader Desktop', 'Pending')
-  assert.match(await evaluate(`${connection('ChatGPT')}.innerText`), /chatgpt\.com/)
+  const chatRow = await evaluate(`${connection('ChatGPT')}.innerText`)
+  assert.match(chatRow, /chatgpt\.com/)
+  assert.match(chatRow, reference)
   const local = await evaluate(`${connection('Reader Desktop')}.innerText`)
   assert.match(local, /Unverified name/)
   assert.ok(local.includes('http://127.0.0.1:3456'))
+  const desktopRef = local.match(reference)?.[1]
+  assert.ok(desktopRef)
   for (const [width, height] of [['320', '568'], ['390', '844']]) {
     await browser('set', 'viewport', width, height)
     assert.ok(await evaluate('document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth'))
@@ -102,17 +110,19 @@ try {
   await browser('find', 'text', 'MCP clients', 'click')
   await waitForStatus('Reader Desktop', 'Connected')
   assert.ok(await evaluate(`!${connection('ChatGPT')}`))
-  await approve(app, await register(app))
+  const { html: approval, decide } = await consent(app, await register(app))
+  const duplicateRef = approval.match(reference)?.[1]
+  assert.ok(duplicateRef && duplicateRef !== desktopRef)
+  assert.equal((await decide({ decision: 'approve', password: app.password })).status, 302)
   await evaluate("window.dispatchEvent(new Event('focus'))")
-  await inSettings('Pending')
-  const rows = await evaluate(`[...document.querySelectorAll('dialog ul li')].map(li => ({
-    text: li.innerText, action: li.querySelector('button').ariaLabel,
-  }))`)
-  assert.equal(rows.length, 2)
-  assert.notEqual(rows[0].action, rows[1].action)
-  await click(rows.find(row => row.text.includes('Pending')).action)
+  await waitForStatus(duplicateRef, 'Pending')
+  for (const ref of [desktopRef, duplicateRef]) {
+    const action = await evaluate(`${connection(ref)}.querySelector('button').ariaLabel`)
+    assert.equal(action, `Revoke Reader Desktop #${ref} access`)
+  }
+  await click(`Revoke Reader Desktop #${duplicateRef} access`)
   await browser('wait', '--fn', 'document.querySelectorAll("dialog ul li").length === 1')
-  await waitForStatus('Reader Desktop', 'Connected')
+  await waitForStatus(desktopRef, 'Connected')
 
   await click('Revoke Reader Desktop access')
   await inSettings('No connections')

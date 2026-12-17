@@ -144,6 +144,7 @@ function SettingsDialog({ close }: { close: () => void }) {
 
 type Connection = {
   id: string
+  reference: string
   name: string
   clientDomain: string | null
   redirectOrigin: string
@@ -190,12 +191,13 @@ function McpSettings() {
         {connections?.length === 0 && <p role="status">No connections yet.</p>}
         {!!connections?.length && (
           <ul aria-label="MCP connections">
-            {connections.map(({ id, name, clientDomain, redirectOrigin, pending }) => {
-              const suffix = nameCount.get(name) === 1 ? '' : ' #' + id.slice(0, 8)
+            {connections.map(({ id, reference, name, clientDomain, redirectOrigin, pending }) => {
+              const suffix = nameCount.get(name) === 1 ? '' : ' #' + reference
               return (
                 <li key={id}>
-                  <strong><bdi>{name}</bdi>{suffix}</strong>
+                  <strong><bdi>{name}</bdi></strong>
                   <p className="lazy-note">{clientDomain ?? 'Unverified name'}</p>
+                  <p className="lazy-note">Client reference {reference}</p>
                   <p className="lazy-note">Redirect to {redirectOrigin}</p>
                   <div>
                     <span role="status">{pending ? 'Pending' : 'Connected'}</span>

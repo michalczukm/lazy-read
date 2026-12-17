@@ -54,6 +54,7 @@
 }
 .mcp summary {
   display: flex;
+  min-block-size: var(--lazy-control-size);
   align-items: center;
   gap: 0.625rem;
   list-style: none;
