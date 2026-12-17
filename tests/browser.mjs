@@ -20,6 +20,8 @@ try {
     assert.equal(response.headers.get('content-type'), 'image/png')
   }
 
+  await browser('wait', '[aria-label=Cloud]')
+  await click('Cloud')
   await browser('wait', 'input[type=password]')
   await browser('press', 'Tab')
   assert.ok(
@@ -35,7 +37,7 @@ try {
   assert.match(await browser('get', 'text', 'main'), /empty/i)
   await save('http://127.0.0.1/private')
   await browser('wait', '[role="alert"]')
-  assert.doesNotMatch(await browser('get', 'text', 'main'), /saved/i)
+  assert.equal(await browser('get', 'count', 'main li'), '0')
 
   const first = 'https://example.com/reading?part=1'
   const second = 'https://example.com/reading?part=2'
@@ -76,17 +78,19 @@ try {
   const failed = 'https://example.com/failed'
   await save(failed)
   await browser('wait', '[role="alert"]')
-  assert.doesNotMatch(await browser('get', 'text', 'main'), /saved/i)
-  assert.equal(await browser('get', 'value', 'input[type=url]'), failed)
+  assert.equal(await browser('get', 'value', 'input[type=url]'), '')
+  assert.equal(await browser('get', 'count', 'a[href="' + failed + '"]'), '1')
   await browser('reload')
   await browser('wait', 'a[href="' + second + '"]')
-  assert.equal(await browser('get', 'count', 'a[href="' + failed + '"]'), '0')
-
+  await browser('wait', 'a[href="' + failed + '"]')
+  await browser('wait', '[role="alert"]')
   await browser('cookies', 'clear')
-  await save(failed)
+  await click('Refresh')
+  await browser('wait', '--fn', 'document.body.innerText.includes("Sync paused")')
+  assert.equal(await browser('get', 'count', 'a[href="' + failed + '"]'), '1')
+  await click('Sign in again')
   await browser('wait', 'input[type=password]')
-  assert.doesNotMatch(await browser('get', 'text', 'body'), /example\.com/)
-  console.log('Private queue browser journey passed.')
+  console.log('Private Inbox and interrupted Cloud save passed.')
 } finally {
   await browser('close')
   await app.close()

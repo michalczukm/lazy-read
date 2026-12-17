@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Ellipsis, Link2, Plus, Search } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Bookmark, Clock3, Ellipsis, GripVertical, Search } from 'lucide-react'
 import Fuse from 'fuse.js/basic'
 import type { Availability } from './offline'
 import type { Article } from '../shared'
-import { api, messageFor } from './api'
+import { usePriorityDrag } from './usePriorityDrag'
+import { SaveArticle } from './SaveArticle'
 import { ArticleLink } from './ArticleLink'
 import { Reader } from './Reader'
 import { Landscape } from './Landscape'
@@ -23,6 +24,7 @@ function clearArticleLink() {
 }
 
 type QueueProps = {
+  local: boolean
   offline: boolean
   copies: Availability
   appearance: ReactNode
@@ -30,7 +32,7 @@ type QueueProps = {
   refresh: () => Promise<void>
 }
 
-export function Queue({ articles: library, refresh, appearance, offline, copies }: QueueProps) {
+export function Queue({ articles: library, refresh, appearance, offline, copies, local }: QueueProps) {
   const [archived, setArchived] = useState(false)
   const [query, setQuery] = useState<string>()
   const searchField = useRef<HTMLInputElement>(null)
@@ -43,14 +45,16 @@ export function Queue({ articles: library, refresh, appearance, offline, copies 
     ignoreFieldNorm: true,
     ignoreLocation: true,
   }) : undefined, [library, searching])
+  const inbox = !archived && !searching
   const articles = term && titles
     ? titles.search(fold(term)).map(result => result.item)
     : library.filter(article => article.archived === archived)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [saved, setSaved] = useState(false)
-  const [selection, select] = useState<{ articles: Article[], index: number }>()
-
+  const priorities = articles.filter(article => article.upNext !== null)
+    .sort((a, b) => a.upNext! - b.upNext!)
+  const recent = articles.filter(article => article.upNext === null)
+  const { drag, grip, error } = usePriorityDrag(refresh)
+  const [selection, select] = useState<string>()
+  const selected = library.find(article => article.id === selection)
   const [reading, setReading] = useState(linkedArticle)
   const current = library.find(article => article.id === reading && article.status === 'ready')
   const previous = useRef<{ id: string, y: number }>(null)
@@ -77,39 +81,41 @@ export function Queue({ articles: library, refresh, appearance, offline, copies 
     window.scrollTo(0, y)
     document.getElementById(id)?.focus({ preventScroll: true })
   }, [current])
-  useEffect(() => {
-    if (offline || !library.some(article => article.status === 'preparing')) return
-    const timer = window.setTimeout(refresh, 1200)
-    return () => window.clearTimeout(timer)
-  }, [library, refresh, offline])
-
   if (current) {
     return <Reader key={current.id} offline={offline} article={current} refresh={refresh} appearance={appearance} back={back} />
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = event.currentTarget
-    const url = new FormData(form).get('url')
-    setBusy(true)
-    setSaved(false)
-    setError('')
-    try {
-      await api('articles', { url })
-      form.reset()
-      setSaved(true)
-      await refresh()
-    } catch (error) {
-      setError(messageFor(error))
-    } finally {
-      setBusy(false)
-    }
+  function list(rows: Article[]) {
+    return (
+      <ol className="articles">
+        {rows.map(article => (
+          <li key={article.id} data-id={article.id} className={
+            drag?.id === article.id ? 'dragging' : drag?.target?.before === article.id ? 'insert-before' : ''
+          }>
+            {inbox && (
+              <button className="lazy-button lazy-button--icon grip" tabIndex={-1}
+                aria-label={`Drag ${articleName(article)}`} aria-haspopup="dialog"
+                {...grip(article, () => select(article.id))}>
+                <GripVertical aria-hidden="true" />
+              </button>
+            )}
+            <ArticleLink offline={offline} availability={copies[article.id]} article={article} open={open} refresh={refresh} />
+            {searching && <span className="lazy-note">{article.archived ? 'Archive' : 'Inbox'}</span>}
+            <button className="lazy-button lazy-button--icon" id={'actions-' + article.id}
+              aria-label={`Actions for ${articleName(article)}`} aria-haspopup="dialog"
+              onClick={() => select(article.id)}>
+              <Ellipsis aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ol>
+    )
   }
 
   return (
     <main>
       <div className="collection">
-        <h1>{searching ? 'Search' : archived ? 'Archive' : 'Queue'}</h1>
+        <h1>{searching ? 'Search' : archived ? 'Archive' : 'Inbox'}</h1>
         {searching ? (
           <button className="lazy-button lazy-button--text" onClick={() => setQuery(undefined)}>Done</button>
         ) : (
@@ -118,12 +124,12 @@ export function Queue({ articles: library, refresh, appearance, offline, copies 
               <Search aria-hidden="true" />
             </button>
             <button className="lazy-button lazy-button--text" onClick={() => setArchived(!archived)}>
-              {archived ? 'Queue' : 'Archive'}
+              {archived ? 'Inbox' : 'Archive'}
             </button>
           </div>
         )}
       </div>
-      {offline && <p className="lazy-note" role="status">Offline · Connect to make changes.</p>}
+      {offline && <p className="lazy-note" role="status">Offline · {local ? 'Links will download' : 'Changes will sync'} when you reconnect.</p>}
       {reading !== undefined && (
         <div className="alert">
           <p role="status">This article is unavailable.</p>
@@ -132,7 +138,7 @@ export function Queue({ articles: library, refresh, appearance, offline, copies 
       )}
       {searching && (
         <div className="lazy-field-group composer">
-          <label className="lazy-label" htmlFor="search">Queue and archive</label>
+          <label className="lazy-label" htmlFor="search">Inbox and archive</label>
           <div className="field">
             <Search aria-hidden="true" size={20} />
             <input
@@ -149,69 +155,28 @@ export function Queue({ articles: library, refresh, appearance, offline, copies 
           </div>
         </div>
       )}
-      <form hidden={archived || searching} className="lazy-field-group composer" onSubmit={submit}>
-        <label className="lazy-label" htmlFor="url">
-          Article URL
-        </label>
-        <div className="entry">
-          <div className="field">
-            <Link2 aria-hidden="true" size={20} />
-            <input
-              id="url"
-              name="url"
-              type="url"
-              required
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder="Paste a link"
-              className="lazy-field"
-              disabled={busy || offline}
-              aria-invalid={!!error}
-              aria-describedby={error ? 'save-error' : undefined}
-              onChange={() => {
-                setError('')
-                setSaved(false)
-              }}
-            />
-          </div>
-          <button className="lazy-button lazy-button--primary" disabled={busy || offline}>
-            <Plus aria-hidden="true" size={20} /> {busy ? 'Saving…' : 'Save'}
-          </button>
+      <SaveArticle hidden={!inbox} refresh={refresh} />
+      {error && <p role="alert" className="lazy-error">{error}</p>}
+      {articles.length ? inbox ? (
+        <div className="inbox">
+          {(priorities.length > 0 || drag) && (
+            <section aria-labelledby="up-next" className={priorities.length ? '' : 'first-drop'}
+              data-target={drag?.target?.before === null}>
+              <h2 className="list-heading" id="up-next"><Bookmark aria-hidden="true" /> Up next</h2>
+              {list(priorities)}
+            </section>
+          )}
+          {(recent.length > 0 || drag) && (
+            <section aria-labelledby="recent" data-target={drag?.target?.action === 'unpin'}>
+              <h2 className="list-heading" id="recent"><Clock3 aria-hidden="true" /> Recently saved</h2>
+              {list(recent)}
+            </section>
+          )}
         </div>
-        {error && (
-          <p id="save-error" role="alert" className="lazy-error">
-            {error}
-          </p>
-        )}
-        {saved && (
-          <p role="status" className="lazy-note">
-            Saved
-          </p>
-        )}
-      </form>
-      {articles.length ? (
-        <ol className="articles">
-          {articles.map((article, index) => (
-            <li key={article.id}>
-              <ArticleLink offline={offline} availability={copies[article.id]} article={article} open={open} refresh={refresh} />
-              {searching && <span className="lazy-note">{article.archived ? 'Archive' : 'Queue'}</span>}
-              <button className="lazy-button lazy-button--icon"
-                aria-label={`Actions for ${articleName(article)}`}
-                aria-haspopup="dialog"
-                onClick={() => {
-                  setSaved(false)
-                  select({ articles, index })
-                }}>
-                <Ellipsis aria-hidden="true" />
-              </button>
-            </li>
-          ))}
-        </ol>
-      ) : searching ? (
+      ) : list(articles) : searching ? (
         <section className="empty">
           <h2 aria-live="polite">{term ? 'No matching titles' : 'Find an article'}</h2>
-          <p>Try part of a title from your queue or archive.</p>
+          <p>Try part of a title from your inbox or archive.</p>
           {term && (
             <button className="lazy-button lazy-button--text" onClick={() => {
               setQuery('')
@@ -222,13 +187,16 @@ export function Queue({ articles: library, refresh, appearance, offline, copies 
       ) : (
         <section className="empty">
           <Landscape />
-          <h2>Your {archived ? 'archive' : 'queue'} is empty</h2>
-          <p>{archived ? 'Articles you archive will appear here.' : 'Paste a link above to save your first article.'}</p>
+          <h2>Your {archived ? 'archive' : 'inbox'} is empty</h2>
+          <p>{archived ? 'Articles you archive will appear here.' : 'Paste a link or text to save your first article.'}</p>
         </section>
       )}
-      {selection && (
-        <ArticleActions offline={offline} {...selection} canMove={!searching} refresh={refresh}
-          close={() => select(undefined)} />
+      {selected && (
+        <ArticleActions article={selected} priorities={priorities} canMove={inbox} refresh={refresh}
+          close={() => {
+            select(undefined)
+            document.getElementById('actions-' + selected.id)?.focus()
+          }} />
       )}
     </main>
   )

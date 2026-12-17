@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
-import type { Article } from '../shared'
-import { api, messageFor } from './api'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bookmark, BookmarkMinus, Trash2 } from 'lucide-react'
+import type { Article, Edit } from '../shared'
+import { messageFor } from './api'
+import { organize } from './library'
 import './organize.css'
 
 export function articleName(article: Article) {
@@ -9,16 +10,15 @@ export function articleName(article: Article) {
 }
 
 type ActionsProps = {
-  articles: Article[]
-  index: number
+  article: Article
+  priorities: Article[]
   canMove: boolean
-  offline: boolean
   refresh: () => Promise<void>
   close: () => void
 }
 
-export function ArticleActions({ articles, index, canMove, refresh, close, offline }: ActionsProps) {
-  const article = articles[index]
+export function ArticleActions({ article, priorities, canMove, refresh, close }: ActionsProps) {
+  const index = priorities.findIndex(item => item.id === article.id)
   const dialog = useRef<HTMLDialogElement>(null)
   const [confirming, setConfirming] = useState(false)
   const cancel = useRef<HTMLButtonElement>(null)
@@ -33,13 +33,10 @@ export function ArticleActions({ articles, index, canMove, refresh, close, offli
     if (confirming) cancel.current?.focus()
   }, [confirming])
 
-  async function change(action: string, neighbor?: string) {
-    if (offline) return setError('Connect to the internet to make changes.')
+  async function change(action: Edit['action'], before?: string | null) {
     setBusy(true)
     try {
-      await api('organize', {
-        action, id: article.id, neighbor, archived: article.archived, confirmed: confirming,
-      })
+      await organize({ action, id: article.id, before, archived: article.archived, confirmed: confirming })
       await refresh()
       dialog.current?.close()
     } catch (error) {
@@ -71,18 +68,29 @@ export function ArticleActions({ articles, index, canMove, refresh, close, offli
         <>
           {article.archived ? (
             <button className="lazy-button" disabled={busy} onClick={() => change('restore')}>
-              <ArchiveRestore aria-hidden="true" size={20} /> Restore to queue
+              <ArchiveRestore aria-hidden="true" size={20} /> Restore to Inbox
             </button>
           ) : (
             <>
-              <button className="lazy-button" disabled={busy || !canMove || !articles[index - 1]}
-                onClick={() => change('up', articles[index - 1].id)}>
-                <ArrowUp aria-hidden="true" size={20} /> Move up
-              </button>
-              <button className="lazy-button" disabled={busy || !canMove || !articles[index + 1]}
-                onClick={() => change('down', articles[index + 1].id)}>
-                <ArrowDown aria-hidden="true" size={20} /> Move down
-              </button>
+              {canMove && (index < 0 ? (
+                <button className="lazy-button" disabled={busy} onClick={() => change('move', null)}>
+                  <Bookmark aria-hidden="true" size={20} /> Add to Up next
+                </button>
+              ) : (
+                <>
+                  <button className="lazy-button" disabled={busy || index === 0}
+                    onClick={() => change('move', priorities[index - 1].id)}>
+                    <ArrowUp aria-hidden="true" size={20} /> Move up
+                  </button>
+                  <button className="lazy-button" disabled={busy || index === priorities.length - 1}
+                    onClick={() => change('move', priorities[index + 2]?.id ?? null)}>
+                    <ArrowDown aria-hidden="true" size={20} /> Move down
+                  </button>
+                  <button className="lazy-button" disabled={busy} onClick={() => change('unpin')}>
+                    <BookmarkMinus aria-hidden="true" size={20} /> Return to Recently saved
+                  </button>
+                </>
+              ))}
               <button className="lazy-button" disabled={busy} onClick={() => change('archive')}>
                 <Archive aria-hidden="true" size={20} /> Archive article
               </button>

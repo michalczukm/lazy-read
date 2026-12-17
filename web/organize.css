@@ -37,7 +37,7 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  margin-bottom: 1.75rem;
+  margin-bottom: 0.75rem;
 }
 .collection button {
   padding-inline: 0.5rem;
@@ -47,4 +47,43 @@
 }
 .article-actions p {
   margin: 0.75rem;
+}
+.inbox {
+  position: relative;
+}
+.inbox .grip {
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grab;
+  margin-left: -0.75rem;
+}
+.dragging {
+  opacity: 0.6;
+  background: var(--lazy-color-soft);
+}
+.dragging .grip {
+  cursor: grabbing;
+}
+.first-drop {
+  position: absolute;
+  bottom: 100%;
+  width: 100%;
+  background: var(--lazy-color-surface);
+  border-radius: var(--lazy-radius-control);
+  border: 1px dashed var(--lazy-color-accent);
+  padding-inline: 1rem;
+}
+.first-drop + section .list-heading {
+  margin-top: 0;
+}
+.insert-before {
+  box-shadow: 0 -3px var(--lazy-color-accent);
+}
+[aria-labelledby="up-next"][data-target="true"] {
+  box-shadow: 0 3px var(--lazy-color-accent);
+}
+.first-drop[data-target="true"],
+[aria-labelledby="recent"][data-target="true"] .list-heading {
+  background: var(--lazy-color-soft);
 }

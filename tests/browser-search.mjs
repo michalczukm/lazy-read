@@ -33,10 +33,10 @@ try {
   await browser('open', app.url)
   await browser('set', 'viewport', '320', '720')
   await signIn(app.password)
-  const queue = ['Hiking in winter', 'A weekend in Łódź', 'Reeding']
-  assert.deepEqual(await titles(), queue)
+  const inbox = ['Hiking in winter', 'A weekend in Łódź', 'Reeding']
   await browser('wait', '--fn', `Array.from(document.querySelectorAll("main li"))
-    .filter(row => row.innerText.includes("Available offline")).length === ${queue.length}`)
+    .filter(row => row.innerText.includes("Available offline")).length === ${inbox.length}`)
+  assert.deepEqual(await titles(), inbox)
   await evaluate('performance.clearResourceTimings()')
   await click('Search')
   await search('LODZ')
@@ -45,7 +45,7 @@ try {
   assert.deepEqual(await titles(), ['Reading', 'Reeding'])
   const rows = await evaluate("Array.from(document.querySelectorAll('main li'), el => el.innerText)")
   assert.match(rows[0], /Archive/)
-  assert.match(rows[1], /Queue/)
+  assert.match(rows[1], /Inbox/)
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'))
   await click('Actions for Reeding')
   await browser('wait', 'dialog[open]')
@@ -62,16 +62,16 @@ try {
   assert.deepEqual(await titles(), ['Reading'])
   assert.equal(await browser('get', 'value', 'input[type=search]'), 'readng')
   await search('   ')
-  assert.deepEqual(await titles(), queue)
+  assert.deepEqual(await titles(), inbox)
   for (const term of ['smith', 'publisher', 'mountains', 'snowfall']) {
     await search(term)
     assert.deepEqual(await titles(), [], term)
   }
   assert.match(await browser('get', 'text', 'main'), /No matching titles/)
   await click('Clear search')
-  assert.deepEqual(await titles(), queue)
+  assert.deepEqual(await titles(), inbox)
   await click('Done')
-  assert.deepEqual(await titles(), queue)
+  assert.deepEqual(await titles(), inbox)
   console.log('Title search browser journey passed.')
 } finally {
   await browser('close')

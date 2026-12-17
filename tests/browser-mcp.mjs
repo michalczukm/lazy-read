@@ -28,11 +28,13 @@ try {
   const link = app.url + '/#article=' + article.id
 
   await browser('open', link)
+  await browser('wait', '[aria-label=Cloud]')
+  await click('Cloud')
   await browser('wait', 'input[type=password]')
   assert.doesNotMatch(await evaluate('document.body.innerText'), /winter walk|publisher\.test/)
   await browser('find', 'label', 'Password', 'fill', app.password)
   await browser('press', 'Enter')
-  await browser('wait', 'article h1, input[type=url]')
+  await browser('wait', 'article h1')
   assert.equal(await evaluate('document.querySelector("h1").innerText'), title)
   assert.equal(await browser('get', 'count', 'iframe'), '0')
   assert.ok(await evaluate('performance.getEntriesByType("resource").every(r => r.name.startsWith(location.origin))'))

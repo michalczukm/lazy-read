@@ -71,7 +71,7 @@
   align-items: center;
 }
 .reader nav > .view-switch {
-  margin-inline: auto;
+  margin-right: auto;
 }
 @media (max-width: 24rem) {
   .reader nav {
@@ -112,4 +112,7 @@
   padding-top: 1.5rem;
   text-align: center;
   border-top: 1px solid var(--lazy-color-line);
+}
+.reader nav .back {
+  margin-right: auto;
 }
