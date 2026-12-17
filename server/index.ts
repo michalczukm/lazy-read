@@ -1,11 +1,24 @@
+import { z } from "zod";
 import { readBody } from "./body";
 import { listConnections, oauth, revokeConnection } from "./oauth";
+import { move } from "./priorities";
 import { saveProgress } from "./progress";
 import { listArticles, readArticle, retryArticle, saveArticle } from "./articles";
 import { cleanupImages, readImage } from "./images";
 import { organize } from "./organize";
 import { issueShortcutKey, revokeShortcutKey, shortcutActive, validShortcutKey } from "./shortcut";
 import { loginLimit, session, signIn, signOut } from "./session";
+
+const identity = { opId: z.uuid(), id: z.uuid() };
+const operation = z.discriminatedUnion("action", [
+  z.strictObject({
+    ...identity, action: z.literal("save"), url: z.string(),
+    createdAt: z.int().min(0).max(8_640_000_000_000_000),
+  }),
+  z.strictObject({ ...identity, action: z.literal("move"), before: z.uuid().nullish() }),
+  z.strictObject({ ...identity, action: z.enum(["unpin", "archive", "restore", "retry"]) }),
+  z.strictObject({ ...identity, action: z.literal("delete"), confirmed: z.literal(true), archived: z.boolean() }),
+]);
 
 function error(status: number, message: string) {
   return Response.json({ error: message }, { status });
@@ -86,6 +99,26 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
   if (route === "POST /api/shortcut/revoke") {
     await revokeShortcutKey(env.DB);
     return Response.json({ ok: true });
+  }
+  if (route === "POST /api/sync") {
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const parsed = operation.safeParse(body);
+    if (!parsed.success) return error(400, "Invalid library change.");
+    const op = parsed.data;
+    let id;
+    if (op.action === "save") {
+      id = await saveArticle(env, op.url, ctx, op);
+      if (!id) return error(400, "Enter one public HTTPS article URL.");
+    } else if (op.action === "retry") {
+      id = await retryArticle(env, op.id, ctx, op.opId);
+    } else if (op.action === "move" || op.action === "unpin") {
+      id = await move(env.DB, op.opId, op.id, op.action === "move" ? op.before ?? null : undefined);
+    } else {
+      id = await organize(env, op, op.opId);
+      if (op.action === "delete") ctx.waitUntil(cleanupImages(env));
+    }
+    return Response.json({ ok: true, id });
   }
   if (route === "POST /api/organize") {
     const body = await readJson(request);

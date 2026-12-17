@@ -12,3 +12,11 @@ export function publicUrl(input: unknown): URL | null {
   if (host.length > 253 || !domain.test(host) || local.test(host)) return null;
   return url;
 }
+
+export function normalizedUrl(original: URL) {
+  const url = new URL(original.href);
+  url.hash = "";
+  const tracker = /^(utm_(source|medium|campaign|term|content|id)|fbclid|gclid|msclkid)(=|$)/i;
+  url.search = url.search.slice(1).split("&").filter(param => !tracker.test(param)).join("&");
+  return url.href;
+}

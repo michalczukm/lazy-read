@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { setup } from './harness.mjs'
+import { login } from './client.mjs'
+import { html, prepared, publisher, technical } from './publisher.mjs'
+
+const operation = (action, id, fields) => ({ opId: crypto.randomUUID(), action, id, ...fields })
+const save = url => operation('save', crypto.randomUUID(), { url, createdAt: 1_700_000_000_000 })
+
+async function sync(owner, op) {
+  const response = await owner.post('/api/sync', op)
+  assert.equal(response.status, 200)
+  const { ok, id } = await response.json()
+  assert.equal(ok, true)
+  return id
+}
+
+test('an offline save keeps its device identity and age when synchronized to another phone', async t => {
+  const app = await setup(t)
+  const phone = await login(app)
+  const desktop = await login(app)
+  const op = save('https://example.org/article')
+  assert.equal(await sync(phone, op), op.id)
+  const { articles: [article] } = await desktop.library()
+  assert.equal(article.id, op.id)
+  assert.equal(article.createdAt, op.createdAt)
+  assert.equal(article.url, op.url)
+  assert.equal(article.upNext, null)
+})
+
+test('concurrent saves share one identity and replay cannot undo a later archive', async t => {
+  const app = await setup(t)
+  const phone = await login(app)
+  const desktop = await login(app)
+  const first = save('https://example.org/article?topic=3')
+  const second = save('https://example.org/article?utm_medium=email&topic=3#part')
+  const [id, duplicate] = await Promise.all([sync(phone, first), sync(desktop, second)])
+  assert.equal(duplicate, id)
+  assert.ok([first.id, second.id].includes(id))
+  assert.equal((await desktop.post('/api/organize', { action: 'archive', id })).status, 200)
+  assert.equal(await sync(phone, first), id)
+  assert.equal(await sync(desktop, second), id)
+  const { articles } = await phone.library()
+  assert.equal(articles.length, 1)
+  assert.equal(articles[0].archived, true)
+})
+
+test('migration preserves an arranged queue with tied timestamps and inserts older captures by age', async t => {
+  const app = await setup(t, undefined, {
+    '0012_mcp_connections.sql': db => db.prepare(`
+      INSERT INTO articles (id, url, normalizedUrl, position, createdAt) VALUES
+      ('a', 'https://a.org/', 'https://a.org/', 2, 100),
+      ('b', 'https://b.org/', 'https://b.org/', 3, 100),
+      ('c', 'https://c.org/', 'https://c.org/', 1, 200)
+    `).run(),
+  })
+  const phone = await login(app)
+  const old = await sync(phone, { ...save('https://old.org/'), createdAt: 50 })
+  const recent = await sync(phone, { ...save('https://new.org/'), createdAt: 300 })
+  assert.deepEqual((await phone.library()).articles.map(a => a.id), [recent, 'b', 'a', 'c', old])
+})
+
+test('manual moves apply to the latest Up next and leave unrelated priorities and recent saves in place', async t => {
+  const app = await setup(t)
+  const phone = await login(app)
+  const desktop = await login(app)
+  const a = await sync(phone, save('https://example.org/a'))
+  const b = await sync(phone, save('https://example.org/b'))
+  const c = await sync(phone, save('https://example.org/c'))
+  const offline = operation('move', a, { before: b })
+  await sync(desktop, operation('move', b))
+  await sync(desktop, operation('move', c))
+  await sync(desktop, operation('move', a, { before: null }))
+  await desktop.post('/api/articles', { url: 'https://example.org/new' })
+  await sync(phone, offline)
+  const order = async () => (await desktop.library()).articles.map(item => [item.id, item.upNext])
+  const recent = (await desktop.library()).articles.find(item => item.url.endsWith('/new'))
+  assert.deepEqual(await order(), [[recent.id, null], [c, 2], [b, 1], [a, 0]])
+  await sync(desktop, operation('unpin', b))
+  await sync(desktop, operation('move', a, { before: null }))
+  await sync(phone, offline)
+  assert.deepEqual(await order(), [[recent.id, null], [c, 0], [b, null], [a, 1]])
+})
+
+test('archive clears priority and prevents a stale move or unconfirmed removal from changing the article', async t => {
+  const app = await setup(t)
+  const phone = await login(app)
+  const desktop = await login(app)
+  const id = await sync(phone, save('https://example.org/a'))
+  const archive = operation('archive', id)
+  const staleMove = operation('move', id)
+  await sync(phone, operation('move', id))
+  await sync(desktop, archive)
+  await sync(phone, staleMove)
+  await sync(phone, operation('delete', id, { confirmed: true, archived: false }))
+  const [article] = (await desktop.library()).articles
+  assert.equal(article.archived, true)
+  assert.equal(article.upNext, null)
+  await sync(desktop, operation('restore', id))
+  await sync(phone, staleMove)
+  await sync(desktop, archive)
+  const [restored] = (await phone.library()).articles
+  assert.equal(restored.archived, false)
+  assert.equal(restored.upNext, null)
+  await sync(phone, operation('move', id))
+  await desktop.post('/api/organize', { action: 'archive', id })
+  await desktop.post('/api/articles', { url: article.url })
+  assert.equal((await phone.library()).articles[0].upNext, null)
+})
+
+test('deletion retires the identity even across replays and a deliberate fresh save', async t => {
+  const app = await setup(t)
+  const phone = await login(app)
+  const desktop = await login(app)
+  const original = save('https://example.org/a')
+  const id = await sync(phone, original)
+  await sync(phone, operation('move', id))
+  const remove = operation('delete', id, { confirmed: true, archived: false })
+  await sync(desktop, remove)
+  await sync(phone, original)
+  await sync(phone, { ...save(original.url), id })
+  await sync(phone, operation('move', id))
+  await sync(phone, operation('restore', id))
+  assert.deepEqual((await desktop.library()).articles, [])
+  const replacement = await sync(phone, save(original.url))
+  assert.notEqual(replacement, id)
+  await sync(desktop, remove)
+  assert.equal(await sync(phone, original), id)
+  assert.equal(await sync(phone, { ...save(original.url), id }), id)
+  assert.deepEqual((await desktop.library()).articles.map(a => [a.id, a.upNext]), [[replacement, null]])
+  assert.equal((await desktop.post('/api/organize', { ...remove, id: replacement })).status, 200)
+  await sync(phone, { ...save(original.url), id: replacement })
+  assert.deepEqual((await desktop.library()).articles, [])
+})
+
+test('replaying a failed retry makes no second request but a fresh retry can recover the article', async t => {
+  let allowed = false
+  const app = await setup(t, publisher(() => allowed ? html(technical) : new Response(null, { status: 403 })))
+  const phone = await login(app)
+  const url = 'https://publisher.test/article'
+  const id = await sync(phone, save(url))
+  assert.equal((await prepared(phone, url)).status, 'failed')
+  const retry = operation('retry', id)
+  assert.equal(await sync(phone, retry), id)
+  assert.equal((await prepared(phone, url)).status, 'failed')
+  allowed = true
+  assert.equal(await sync(phone, retry), id)
+  assert.equal((await prepared(phone, url)).status, 'failed')
+  await sync(phone, operation('retry', id))
+  assert.equal((await prepared(phone, url)).status, 'ready')
+})

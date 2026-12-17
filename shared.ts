@@ -5,10 +5,19 @@ export type Article = {
   url: string
   title: string
   archived: boolean
+  upNext: number | null
   progress: Progress
   createdAt: number
   status: 'preparing' | 'ready' | 'failed'
   minutes: number | null
+}
+
+export type Edit = {
+  action: 'archive' | 'restore' | 'delete' | 'move' | 'unpin'
+  id: string
+  before?: string | null
+  confirmed?: boolean
+  archived?: boolean
 }
 
 export type Library = {

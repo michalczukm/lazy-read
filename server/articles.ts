@@ -1,7 +1,9 @@
 import { cleanupImages, saveImages } from "./images";
 import { extract } from "./extract";
 import type { Article, Progress } from "../shared";
-import { publicUrl } from "./url";
+import { priorityJoin } from "./priorities";
+import { receipt, unseen } from "./receipts";
+import { normalizedUrl, publicUrl } from "./url";
 
 // Workers can interrupt waitUntil after 30 seconds.
 const attemptLifetime = 30_000;
@@ -9,37 +11,38 @@ const stalled = "(status = 'preparing' AND startedAt <= ?)";
 
 export async function listArticles(db: D1Database): Promise<Article[]> {
   const { results } = await db.prepare(`
-    SELECT id, url, title, archived, createdAt, minutes, paragraph, progressVersion,
+    SELECT id, url, title, archived, upNext, createdAt, minutes, paragraph, progressVersion,
         CASE WHEN ${stalled} THEN 'failed' ELSE status END AS status
-    FROM articles ORDER BY position DESC
+    FROM articles ${priorityJoin} ORDER BY position DESC, articles.rowid DESC
   `).bind(Date.now() - attemptLifetime).all<Omit<Article, "archived" | "progress"> & { archived: number, paragraph: number, progressVersion: number }>();
   return results.map(({ paragraph, progressVersion, ...article }) => ({
     ...article, archived: Boolean(article.archived), progress: { paragraph, version: progressVersion },
   }));
 }
 
-function normalizedUrl(original: URL) {
-  const url = new URL(original.href);
-  url.hash = "";
-  const tracker = /^(utm_(source|medium|campaign|term|content|id)|fbclid|gclid|msclkid)(=|$)/i;
-  url.search = url.search.slice(1).split("&").filter(param => !tracker.test(param)).join("&");
-  return url.href;
-}
-
-export async function saveArticle(env: Env, input: unknown, ctx: ExecutionContext) {
+export async function saveArticle(
+  env: Env, input: unknown, ctx: ExecutionContext, device?: { id: string, createdAt: number, opId: string },
+) {
   const url = publicUrl(input);
   if (!url) return false;
-  const id = crypto.randomUUID();
+  const id = device?.id ?? crypto.randomUUID();
   const startedAt = Date.now();
-  const saved = await env.DB.prepare(`
+  const createdAt = device?.createdAt ?? startedAt;
+  const key = normalizedUrl(url);
+  const save = env.DB.prepare(`
     INSERT INTO articles (id, url, normalizedUrl, createdAt, status, startedAt, position)
-    VALUES (?, ?, ?, ?, 'preparing', ?, (SELECT coalesce(max(position), 0) + 1 FROM articles))
+    SELECT ?, ?, ?, ?, 'preparing', ?, coalesce(?, (SELECT max(?, coalesce(max(position), 0) + 1) FROM articles))
+    WHERE ${unseen} AND ? NOT IN (SELECT id FROM articles) AND ? NOT IN (SELECT id FROM retiredArticles)
     ON CONFLICT(normalizedUrl) DO UPDATE SET archived = 0, position = excluded.position
     WHERE articles.archived = 1
     RETURNING id
-  `).bind(id, url.href, normalizedUrl(url), startedAt, startedAt).first<string>("id");
+  `).bind(id, url.href, key, createdAt, startedAt, device?.createdAt ?? null, startedAt, device?.opId ?? null, id, id);
+  const [change, , replay] = await env.DB.batch<{ id: string }>([
+    save, ...device ? receipt(env.DB, device.opId, id, key) : [],
+  ]);
+  const saved = change.results[0]?.id;
   if (saved === id) ctx.waitUntil(prepare(env, id, url.href, startedAt));
-  return true;
+  return replay?.results[0].id ?? id;
 }
 
 export function queueImageCleanup(db: D1Database, match: string) {
@@ -50,21 +53,24 @@ export function queueImageCleanup(db: D1Database, match: string) {
   `);
 }
 
-export async function retryArticle(env: Env, id: string, ctx: ExecutionContext) {
+export async function retryArticle(env: Env, id: string, ctx: ExecutionContext, opId: string | null = null) {
   const now = Date.now();
-  const match = `id = ? AND (status = 'failed' OR ${stalled})`;
-  const [, retry] = await env.DB.batch<{ url: string, startedAt: number }>([
-    queueImageCleanup(env.DB, match).bind(id, now - attemptLifetime),
+  const match = `id = ? AND (status = 'failed' OR ${stalled}) AND ${unseen}`;
+  const args = [id, now - attemptLifetime, opId];
+  const [, retry, , replay] = await env.DB.batch<{ id: string, url: string, startedAt: number }>([
+    queueImageCleanup(env.DB, match).bind(...args),
     env.DB.prepare(`
       UPDATE articles SET status = 'preparing', startedAt = max(?, coalesce(startedAt + 1, 0))
       WHERE ${match} RETURNING url, startedAt
-    `).bind(now, id, now - attemptLifetime),
+    `).bind(now, ...args),
+    ...opId ? receipt(env.DB, opId, id) : [],
   ]);
   const attempt = retry.results[0];
-  if (!attempt) return false;
-  ctx.waitUntil(cleanupImages(env));
-  ctx.waitUntil(prepare(env, id, attempt.url, attempt.startedAt));
-  return true;
+  if (attempt) {
+    ctx.waitUntil(cleanupImages(env));
+    ctx.waitUntil(prepare(env, id, attempt.url, attempt.startedAt));
+  }
+  return replay?.results[0].id ?? (attempt ? id : false);
 }
 
 export async function readArticle(db: D1Database, id: string) {
