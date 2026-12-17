@@ -26,7 +26,7 @@ function prepare({ article, reading, images }: z.infer<typeof transfer>) {
   const media = [];
   let remaining = maxTotalBytes;
   reading.html = sanitizeCopy(reading.html, reading.images, article.url);
-  if (!reading.html.trim()) return;
+  if (!reading.html.replace(/<[^>]+>/g, "").trim()) return;
   for (const path of reading.images) {
     if (!images[path] || !reading.html.includes(`<img src="${path}"`)) return;
     const { type, data } = images[path];

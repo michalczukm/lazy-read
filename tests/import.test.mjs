@@ -173,3 +173,66 @@ test('Up next must still match the approved version, including changes from arch
   assert.equal((await owner.post(path, { ids: [ids[1], ids[1]], version: 2 })).status, 409)
   assert.deepEqual(await order(), { ids: [ids[1]], version: 2 })
 })
+
+test('unsafe copies and oversized uploads are rejected before publishing anything', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const invalid = [
+    body => { body.article.url = 'https://localhost/private' },
+    body => { body.article.progress.paragraph = -1 },
+    body => { body.article.createdAt = 'today' },
+    body => { body.reading = null },
+    body => { body.images = {} },
+    body => { body.images['/local-media/2'].data = btoa('<script>alert(1)</script>') },
+    body => { body.images['/local-media/2'].type = 'image/svg+xml' },
+    body => { body.images['/local-media/2'].data = 'A'.repeat(2_000_004) },
+    body => { body.reading.images = ['/api/media/../../secret'] },
+    body => { body.reading.html = '<p>Text only</p>' },
+    body => {
+      body.reading.html = '<p></p><script>hidden()</script>'
+      body.reading.images = []
+      body.images = {}
+    },
+  ]
+  for (const change of invalid) {
+    const body = illustrated()
+    change(body)
+    assert.equal((await owner.post('/api/import', body)).status, 400, String(change))
+  }
+  assert.equal((await owner.post('/api/import', { padding: 'x'.repeat(10_000_000) })).status, 413)
+  assert.deepEqual((await owner.library()).articles, [])
+  assert.deepEqual(await app.media(), [])
+})
+
+test('concurrent replacements publish one reviewed revision and leave only its illustrations', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const original = illustrated()
+  await Promise.all([upload(owner, original), upload(owner, original)])
+  const [replace] = (await owner.library()).articles
+  const attempts = ['Monday', 'Tuesday'].map(day => {
+    const body = illustrated()
+    body.reading.html += '<p>' + day + '</p>'
+    return { ...body, replace }
+  })
+  const updates = await Promise.all(attempts.map(body => owner.post('/api/import', body)))
+  assert.deepEqual(updates.map(r => r.status).sort(), [200, 409])
+  const winner = attempts[updates.findIndex(response => response.ok)]
+  const [stored] = (await owner.library()).articles
+  assert.notEqual(stored.contentVersion, replace.contentVersion)
+  assert.equal(stored.progress.version, replace.progress.version + 1)
+  const reading = await (await owner.get('/api/articles/' + stored.id)).json()
+  assert.equal(reading.html, winner.reading.html.replace('/local-media/2', reading.images[0]))
+  assert.deepEqual(await app.media(), [reading.images[0].slice('/api/media/'.length)])
+})
+
+test('failed storage does not acknowledge the transfer or leave staged media behind', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  await app.failSaves()
+  const body = illustrated()
+  assert.equal((await owner.post('/api/import', body)).status, 503)
+  assert.equal((await owner.post('/api/import', body)).status, 503)
+  assert.deepEqual(await app.media(), [])
+  assert.deepEqual((await owner.library()).articles, [])
+})
