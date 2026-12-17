@@ -7,9 +7,9 @@ import {
 import { readBody } from "./body";
 import { clientReference, type ConsentRequest, returnToClient, showConsent } from "./consent";
 import { loginLimit, validPassword } from "./session";
-import { handleMcp, type McpClient, requiredScopes } from "./mcp";
+import { editScope, handleMcp, type McpClient, requiredScopes } from "./mcp";
 
-const scopes = [...requiredScopes, "offline_access"];
+const scopes = [...requiredScopes, "offline_access", editScope];
 // workers-oauth-provider fixes the authorization code lifetime at 600 seconds.
 const codeTTL = 600;
 const accessTokenTTL = 600;
@@ -48,11 +48,11 @@ function authorizationServer(origin: string, issued?: (connection: string, grant
 
 export async function listConnections(db: D1Database) {
   const { results } = await db.prepare(
-    "SELECT connection AS id, name, clientId, clientDomain, redirectOrigin, grantId IS NULL AS pending " +
+    "SELECT connection AS id, name, clientId, clientDomain, redirectOrigin, canEditPriorities, grantId IS NULL AS pending " +
     "FROM mcpConnections WHERE expiresAt > ? ORDER BY name, connection"
-  ).bind(Date.now()).all<{ clientId: string; pending: number }>();
-  const connections = await Promise.all(results.map(async ({ clientId, pending, ...row }) => ({
-    ...row, reference: await clientReference(clientId), pending: !!pending,
+  ).bind(Date.now()).all<{ clientId: string; pending: number; canEditPriorities: number }>();
+  const connections = await Promise.all(results.map(async ({ clientId, pending, canEditPriorities, ...row }) => ({
+    ...row, reference: await clientReference(clientId), pending: !!pending, canEditPriorities: canEditPriorities ? true : undefined,
   })));
   return Response.json({ connections });
 }
@@ -183,7 +183,9 @@ export async function oauth(request: Request, env: Env, ctx: ExecutionContext) {
         if (!grant || grant.userId !== "owner") return null;
         const current = await currentConnection(env.DB, grant.clientId);
         if (!current?.grantId || grant.props.connection !== current.connection) return null;
-        return { ...grant, props: { clientId: grant.clientId, redirectOrigin: current.redirectOrigin } };
+        return { ...grant, props: {
+          clientId: grant.clientId, redirectOrigin: current.redirectOrigin, edit: grant.scope.includes(editScope),
+        } };
       },
       handler: {
         async fetch(request, env, ctx) {
@@ -235,17 +237,19 @@ async function authorize(request: Request, api: OAuthHelpers, env: Env) {
   }
   const { name, clientDomain, redirectOrigin } = auth.identity;
   const connection = crypto.randomUUID();
+  const scope = auth.scope.filter(item => item !== editScope);
+  if (form.get("priorities") === "write") scope.push(editScope);
   const { redirectTo } = await api.completeAuthorization({
     request: auth,
     userId: "owner",
-    scope: auth.scope,
+    scope,
     metadata: { connection },
     props: { connection },
     revokeExistingGrants: true,
   });
   await env.DB.prepare(
-    "INSERT OR REPLACE INTO mcpConnections (clientId, connection, name, clientDomain, redirectOrigin, expiresAt) " +
-    "VALUES (?, ?, ?, ?, ?, ?)"
-  ).bind(auth.clientId, connection, name, clientDomain, redirectOrigin, Date.now() + codeTTL * 1000).run();
+    "INSERT OR REPLACE INTO mcpConnections (clientId, connection, name, clientDomain, redirectOrigin, expiresAt, canEditPriorities) " +
+    "VALUES (?, ?, ?, ?, ?, ?, ?)"
+  ).bind(auth.clientId, connection, name, clientDomain, redirectOrigin, Date.now() + codeTTL * 1000, scope.includes(editScope)).run();
   return returnToClient(redirectTo, headers);
 }
