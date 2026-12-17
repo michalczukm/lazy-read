@@ -18,7 +18,22 @@ On the four public pages in the [parser comparison](extraction.md) I checked the
 - **On-device import.** An iOS Shortcut can [retrieve a public URL](https://support.apple.com/guide/shortcuts/request-your-first-api-apd58d46713f/ios) or [read the open page in Safari](https://support.apple.com/guide/shortcuts/intro-to-the-run-javascript-on-webpage-action-apd218e2187d/ios) with permission. The installed reader can accept pasted text or a file picked by the owner. A portable copy with illustrations needs the image bytes. Imported markup requires the same care as remote HTML.
 - **Assisted import.** If the reader explicitly permits it, an online service can retrieve the page and return the result without creating a cloud library entry. The service would still receive the URL and process the article. Its network, abuse prevention and logging rules would need review.
 
-[WebKit does not support Web Share Target](https://bugs.webkit.org/show_bug.cgi?id=194593). [Safari and an installed Home Screen web app have separate storage](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/#login-cookies). A Shortcut opening a Safari form therefore cannot guarantee a write into the installed reader. A local handoff needs to finish inside the intended installation.
+[WebKit does not support Web Share Target](https://bugs.webkit.org/show_bug.cgi?id=194593). [Safari and an installed Home Screen web app have separate storage](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/#login-cookies). There is also an [open request for external links to launch the installed web app](https://bugs.webkit.org/show_bug.cgi?id=318623). A Shortcut opening a Safari form therefore cannot guarantee a write into the installed reader. A local handoff needs to finish inside the intended installation.
+
+## Sharing into Local mode
+
+These are options for the first release of Local mode. The existing [Cloud Shortcut](../shortcut.md) saves directly to the owner's hosted library and continues to do so even after this phone stops syncing.
+
+| Option | In the source app | In the installed reader | Main trade-off |
+| --- | --- | --- | --- |
+| A. Paste | Copy the link or selected text | Tap **Paste & Save** or use the system paste command | No setup. The clipboard holds one item at a time. |
+| B. Copy for lazy-read | Use a Shortcut to copy the URL, title and article text if available. Fall back to the URL if the app shares only a link. | Paste the copied item and save it to Inbox | May avoid a second request for the article text. Requires a one-time Shortcut setup. |
+| C. Save files | Use a Shortcut to save each captured item to a folder in On My iPhone | Pick one or several files to import | The intermediate files survive later copies. They remain outside Inbox until import. |
+| D. Native sharing | Send the item to a Share Extension | A native reader can use an App Group shared with the extension | Direct capture requires a signed native component and a storage design shared with the reader. |
+
+[Shortcuts input types](https://support.apple.com/guide/shortcuts/input-types-apd7644168e1/ios) depend on the source. A recognized article can include a title and body. A link from a messaging app may include neither. A copied article does not guarantee local image files. Shortcuts offers [Local Only and Expire At](https://support.apple.com/guide/shortcuts/about-actions-in-complicated-shortcuts-apd081d9d61f/ios) for clipboard contents. [WebKit](https://webkit.org/blog/10855/async-clipboard-api/) requires a user gesture and can present a second system paste prompt. The reader should never silently inspect the clipboard on launch.
+
+Apple documents [Save File and Open URLs](https://support.apple.com/guide/shortcuts/share-actions-apdaf74d75a5/ios) and [shared storage for an app and extension](https://developer.apple.com/library/archive/documentation/General/Conceptual/ExtensibilityPG/ExtensionScenarios.html). A web app can accept files using a [file picker](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/file). Verify multi-selection and Shortcut behavior on a physical iPhone before promising either flow.
 
 ## Worker experiment
 
