@@ -24,12 +24,15 @@ A portable copy of the **Library** including saved **Articles**, illustrations, 
 _Avoid_: List of links
 
 **Inbox**:
-The destination for newly saved **Articles**, regardless of how the reader saved them.
+All saved **Articles** outside the **Archive**. Each appears once, either in **Up next** or in **Recently saved**.
 _Avoid_: Queue, feed
 
-**Reading list**:
-The reader's single ordered selection of **Articles** to read next.
-_Avoid_: Playlist
+**Up next**:
+The optional, manually ordered selection of **Articles** at the top of the **Inbox**.
+_Avoid_: Separate reading list, playlist
+
+**Recently saved**:
+The remaining **Articles** in the **Inbox**, newest first. New saves enter here without displacing **Up next**.
 
 **Archive**:
 Saved **Articles** the reader has deliberately set aside. An archived **Article** can return to the **Inbox**.
@@ -37,6 +40,9 @@ _Avoid_: Finished, deleted
 
 **Reading progress**:
 The reader's place in an **Article**, independent of its priority or presence in the **Archive**.
+
+**Time remaining**:
+The estimated minutes needed to finish an **Article** from the reader's current paragraph. For a new **Article** this equals the full reading time.
 
 **Original**:
 The publisher's web page for an **Article**.
