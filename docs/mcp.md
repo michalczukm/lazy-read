@@ -38,7 +38,9 @@ Suggestions include a short title, publisher hostname, estimated reading time an
 
 ## Disconnect or replace a connection
 
-Open **Settings → MCP clients**. **Pending** means the owner approved the request and the client still needs to exchange its authorization code. **Connected** means lazy-read issued access. Select **Revoke** on the intended row to stop pending or active access immediately. Other clients and the iPhone Shortcut stay active. Revocation cannot erase results already shared with a client.
+Open **Settings → MCP clients**. **Pending** means the owner approved the request and the client still needs to exchange its authorization code. **Connected** means lazy-read issued access. If two apps have the same name, match the **Client reference** with the one on the consent screen.
+
+Select **Revoke** on the intended row to stop pending or active access immediately. Other clients and the iPhone Shortcut stay active. Revocation cannot erase results already shared with a client.
 
 Approving the same OAuth client ID again replaces its previous connection. Separate installations that use the same ID therefore share a single slot. Dynamic registration can issue a distinct ID for each installation. The authorization code and access token each last ten minutes. With offline permission, the client can renew access for up to 30 days. Removing a server on the client alone may leave the grant listed until it expires or you revoke it in lazy-read.
 
