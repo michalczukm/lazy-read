@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { setup } from './harness.mjs'
+import { beforeRateLimitBurst, jsonPost, login } from './client.mjs'
+import { diagram, illustration, publisher } from './publisher.mjs'
+
+const url = 'https://publisher.test/reading'
+
+test('one-time assistance returns a private, illustrated Reader copy without a login or cloud save', async t => {
+  const requests = []
+  const app = await setup(t, publisher((url, request) => {
+    requests.push(request)
+    return illustration(url)
+  }))
+  const response = await app.request('/api/assist', jsonPost({ url }))
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'private, no-store')
+  assert.equal(response.headers.get('set-cookie'), null)
+  assert.equal(response.headers.get('access-control-allow-origin'), null)
+  const data = await response.formData()
+  const { title, minutes, reading } = JSON.parse(data.get('article'))
+  assert.equal(title, 'Seasons in the valley')
+  assert.equal(minutes, 1)
+  assert.match(reading.html, /<img src="\/local-media\/0" alt="The valley in June">.*Snow returns/s)
+  assert.doesNotMatch(reading.html, /publisher.test|Browse our products|\.png/)
+  assert.deepEqual(reading.images, ['/local-media/0'])
+  const image = data.get(reading.images[0])
+  assert.equal(image.type, 'image/png')
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), diagram)
+  assert.ok(requests.every(req => !req.headers.has('cookie') && !req.headers.has('authorization')))
+  assert.deepEqual((await (await login(app)).library()).articles, [])
+  assert.deepEqual(await app.media(), [])
+})
+
+test('assistance accepts only same-origin URL submissions, without credentials or private destinations', async t => {
+  const destinations = []
+  const app = await setup(t, publisher(destination => {
+    destinations.push(destination.href)
+    return Response.redirect('https://private.test/member')
+  }, host => host === 'private.test' ? '192.168.10.1' : '93.184.216.34'))
+  const submit = (body, headers = {}) => {
+    const init = jsonPost(body)
+    Object.assign(init.headers, headers)
+    return app.request('/api/assist', init)
+  }
+  assert.equal((await submit({ url }, { origin: 'https://other.test' })).status, 403)
+  assert.equal((await submit({ url }, { 'content-type': 'text/plain' })).status, 415)
+  assert.equal((await submit({ url }, { cookie: 'token=x' })).status, 403)
+  assert.equal((await submit({ url }, { authorization: 'Bearer x' })).status, 403)
+  assert.equal((await submit({ url: 'https://localhost/a' })).status, 400)
+  assert.equal((await submit({ url, text: 'private' })).status, 400)
+  assert.equal((await submit({ url: 'x'.repeat(20_000) })).status, 413)
+  const blocked = await submit({ url })
+  assert.equal(blocked.status, 422)
+  assert.doesNotMatch(await blocked.text(), /publisher|private.test|member/)
+  assert.deepEqual(destinations, [url])
+})
+
+test('assistance limits repeated fetches from the same address', async t => {
+  const app = await setup(t, publisher(() => new Response(null, { status: 404 })))
+  await beforeRateLimitBurst()
+  const responses = await Promise.all(Array.from({ length: 6 }, () => app.request('/api/assist', jsonPost({ url }))))
+  assert.deepEqual(responses.map(r => r.status).sort(), [422, 422, 422, 422, 422, 429])
+})
