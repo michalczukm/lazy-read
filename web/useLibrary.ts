@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Library } from '../shared'
-import { canSync, expired, finishSignOut, locked, session } from './session'
+import { canSync, expired, finishSignOut, isLocal, locked, session } from './session'
 import { ApiError } from './api'
 import { forgetLibrary, savedLibrary, syncCopies, type Availability } from './offline'
 import { forgetPositions } from './progress'
 import { syncCloud } from './library'
+import { prepareLocal } from './import'
 import { shellReady } from './register'
 
 export function useLibrary() {
@@ -52,6 +53,12 @@ export function useLibrary() {
       setOffline(!navigator.onLine)
       void downloadQueue(current, false, active)
       if (canSync()) void reconcile(active)
+      if (isLocal() && navigator.onLine && current.articles.some(a => a.url && a.status === 'preparing')) {
+        void prepareLocal(active).then(
+          () => { if (active()) void refresh() },
+          () => { if (active()) setError('Could not save this article. Check your storage.') },
+        )
+      }
     } catch {
       if (active()) setError('Could not open this device’s library. Check your storage.')
     }
