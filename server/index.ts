@@ -3,8 +3,9 @@ import { deviceCopy } from "../content/extract";
 import { fetchRemote } from "./remote";
 import { z } from "zod";
 import { readBody } from "./body";
+import { importArticle } from "./import";
 import { listConnections, oauth, revokeConnection } from "./oauth";
-import { move } from "./priorities";
+import { move, priorities, setPriorities } from "./priorities";
 import { saveProgress } from "./progress";
 import { listArticles, readArticle, retryArticle, saveArticle } from "./articles";
 import { cleanupImages, readImage } from "./images";
@@ -27,10 +28,10 @@ function error(status: number, message: string) {
   return Response.json({ error: message }, { status });
 }
 
-async function readJson(request: Request): Promise<Record<string, unknown> | Response> {
+async function readJson(request: Request, limit?: number): Promise<Record<string, unknown> | Response> {
   const invalid = () => error(400, "Send a JSON object.");
   if (!request.body) return invalid();
-  const text = await readBody(request);
+  const text = await readBody(request, limit);
   if (text instanceof Response) return text;
   try {
     const body = JSON.parse(text);
@@ -105,6 +106,24 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     return Response.json({ ok: true });
   }
   if (!owner) return error(401, "Sign in to open your library.");
+  if (route === "GET /api/priorities") return Response.json(await priorities(env.DB));
+  if (route === "POST /api/priorities") {
+    const body = await readJson(request, 1_000_000);
+    if (body instanceof Response) return body;
+    const parsed = z.strictObject({ ids: z.array(z.uuid()), version: z.int().nonnegative() }).safeParse(body);
+    if (!parsed.success) return error(400, "Invalid Up next order.");
+    const { ids, version } = parsed.data;
+    if (!await setPriorities(env.DB, ids, version)) return error(409, "Up next changed. Review the transfer again.");
+    return Response.json({ ok: true });
+  }
+  if (route === "POST /api/import") {
+    const body = await readJson(request, 10_000_000);
+    if (body instanceof Response) return body;
+    const id = await importArticle(env, body);
+    if (id === "invalid") return error(400, "Invalid article copy.");
+    if (id === "conflict") return error(409, "Your library changed. Review the transfer again.");
+    return Response.json({ ok: true, id });
+  }
   if (route === "GET /api/mcp/connections") return listConnections(env.DB);
   if (route === "POST /api/mcp/revoke") {
     const body = await readJson(request);
