@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate } from './browser-helpers.mjs'
+import { browser, click, evaluate, saveText } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 
 const app = await serve()
@@ -25,9 +25,7 @@ try {
   await browser('wait', 'input[type=url]')
   await browser('set', 'offline', 'on')
   for (const title of ['Autumn', 'Winter', 'Spring']) {
-    await click('Plain text')
-    await browser('find', 'label', 'Article text', 'fill', title)
-    await click('Save')
+    await saveText(title)
     await browser('wait', `[aria-label="${title}"]`)
   }
   await order('recent', ['Spring', 'Winter', 'Autumn'])

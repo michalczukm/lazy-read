@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { hash } from 'node:crypto'
+import { unzipSync, zipSync } from 'fflate'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { browser, click, evaluate, save, signIn } from './browser-helpers.mjs'
+import { browser, click, evaluate, save, signIn, saveText, see } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 import { illustration, publisher } from './publisher.mjs'
 
@@ -10,14 +12,6 @@ const source = await serve(publisher(illustration))
 const app = await serve()
 const folder = await mkdtemp(join(tmpdir(), 'lazy-read-'))
 const backup = join(folder, 'library.zip')
-const see = text => browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
-
-async function saveText(title) {
-  await click('Plain text')
-  await browser('find', 'label', 'Article text', 'fill', title)
-  await click('Save')
-  await see(title.split('\n')[0])
-}
 
 async function checkWidth() {
   assert.ok(await evaluate('document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth'))
@@ -55,10 +49,12 @@ try {
   await browser('set', 'offline', 'on')
   await click('Actions for Journal')
   await click('Add to Up next')
+  await browser('wait', '--fn', '!document.querySelector("dialog")')
   await browser('wait', '#up-next')
   await saveText('Autumn')
   await click('Actions for Autumn')
   await click('Add to Up next')
+  await browser('wait', '--fn', '!document.querySelector("dialog")')
   await saveText('Summer')
   await click('Settings')
   await browser('download', '[aria-label="Export backup"]', cloud)
@@ -91,6 +87,15 @@ try {
   await writeFile(broken, 'not a ZIP')
   await browser('upload', 'input[type=file]', broken)
   await see('Your library is unchanged')
+  assert.doesNotMatch(await browser('get', 'text', 'dialog'), /Replace local library/)
+  const entries = unzipSync(await readFile(cloud))
+  const photo = Object.keys(entries).find(path => path.endsWith('/0'))
+  entries[photo].fill(0, 33, -8)
+  const forged = zipSync(entries, { level: 0 })
+  forged[forged.length - 2] = 64
+  await writeFile(broken, Buffer.concat([forged, Buffer.from(hash('sha256', forged, 'hex'))]))
+  await browser('upload', 'input[type=file]', broken)
+  await browser('wait', '--fn', '/Your library is unchanged|Replace local library/.test(document.body.innerText)')
   assert.doesNotMatch(await browser('get', 'text', 'dialog'), /Replace local library/)
   await browser('upload', 'input[type=file]', cloud)
   await see('Replace local library')

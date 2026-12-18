@@ -1,10 +1,10 @@
 import { unzipSync, zipSync } from 'fflate'
 import { z } from 'zod'
-import { maxImageBytes, maxImages, maxTotalBytes, validImage } from '../content/images'
+import { imageBudget, maxImageBytes, maxImages } from '../content/images'
 import { normalizedUrl } from '../server/url'
-import { sanitizeCopy } from '../content/markup'
+import { sanitizeReading } from '../content/markup'
 import { articleSchema, readingSchema } from '../content/portable'
-import { hasArticleText, maxReadingBytes, portableBytes } from '../content/text'
+import { maxReadingBytes, portableBytes } from '../content/text'
 import type { Snapshot } from './offline'
 
 const maxArchiveBytes = 256 * 1024 * 1024
@@ -58,12 +58,8 @@ async function checksum(bytes: Uint8Array<ArrayBuffer>) {
 
 function checkedRecord(value: unknown, base: string) {
   const { reading, types } = record.parse(value)
-  reading.html = sanitizeCopy(reading.html, reading.images, base)
+  if (!sanitizeReading(reading, base)) throw new Error('Invalid article')
   limit(portableBytes(reading), maxReadingBytes)
-  if (!hasArticleText(reading.html)) throw new Error('Missing article text')
-  for (const path of reading.images) {
-    if (!reading.html.includes(`<img src="${path}"`)) throw new Error('Unreferenced image')
-  }
   return { reading, types }
 }
 
@@ -83,15 +79,13 @@ export async function exportBackup({ articles, copies }: Snapshot) {
     const { progress, ...reading } = stored as typeof stored & { progress?: unknown }
     const types = reading.images.map(path => images[path].type)
     addJson(index + '.json', checkedRecord({ reading, types }, article.url))
-    let total = 0
+    const accept = imageBudget()
     for (const [i, path] of reading.images.entries()) {
       const image = images[path]
       const name = index + '/' + i
-      total += image.size
-      limit(total, maxTotalBytes)
       reserve(name, image.size)
       files[name] = new Uint8Array(await image.arrayBuffer())
-      if (!validImage(image.type, files[name])) throw new Error('Invalid image')
+      if (!accept(image.type, files[name])) throw new Error('Invalid image')
     }
   }
   const bytes = zipSync(files, { level: 0 })
@@ -128,11 +122,10 @@ export async function readBackup(file: Blob): Promise<Snapshot> {
     if (article.status !== 'ready') continue
     const { reading, types } = checkedRecord(decode(take(index + '.json')), article.url)
     const images: Record<string, Blob> = {}
-    let remaining = maxTotalBytes
+    const accept = imageBudget()
     for (const [i, path] of reading.images.entries()) {
       const data = take(index + '/' + i)
-      if (!validImage(types[i], data) || data.length > remaining) throw new Error('Invalid image')
-      remaining -= data.length
+      if (!accept(types[i], data)) throw new Error('Invalid image')
       images[path] = new Blob([data], { type: types[i] })
     }
     copies[article.id] = { reading, images }

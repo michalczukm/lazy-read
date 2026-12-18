@@ -7,7 +7,7 @@ import {
 } from './offline'
 import { pending, syncCloud } from './library'
 import { pendingProgress, forgetPositions } from './progress'
-import { canSync, chooseLocal, isLocal, session } from './session'
+import { canSync, isLocal, session } from './session'
 import { shellReady } from './register'
 
 type Priorities = { ids: string[], version: number }
@@ -32,6 +32,7 @@ function markup(copy: Copy) {
 
 async function equal(a?: Copy, b?: Copy) {
   if (!a || !b) return a === b
+  if (a.reading.byline !== b.reading.byline || a.reading.language !== b.reading.language) return false
   if (markup(a) !== markup(b) || a.reading.images.length !== b.reading.images.length) return false
   for (const [i, path] of a.reading.images.entries()) {
     const left = new Uint8Array(await a.images[path].arrayBuffer())
@@ -61,12 +62,17 @@ async function availableId(id: string, retired: Set<string>) {
   return id
 }
 
-export function excerpt(copy?: Copy) {
+export function excerpt(copy?: Copy, other?: Copy) {
   if (!copy) return 'Link only'
   const template = document.createElement('template')
   template.innerHTML = copy.reading.html
   const text = template.content.textContent?.trim() ?? ''
-  return text.slice(0, 100) + (text.length > 100 ? '…' : '')
+  const { byline, language } = copy.reading
+  return [
+    byline !== other?.reading.byline && (byline || 'No byline'),
+    language !== other?.reading.language && (language || 'Language unspecified'),
+    text.slice(0, 100) + (text.length > 100 ? '…' : ''),
+  ].filter(Boolean).join(' · ')
 }
 
 export async function preview() {
@@ -115,8 +121,7 @@ function resolve(item: Preview['items'][number], choices: Choices) {
   const copy = keepCloud ? item.other : item.copy
   let progress = selected.progress
   if (remote && !changed) {
-    const sameBase = device.contentVersion === remote.contentVersion && device.progress.version === remote.progress.version
-    progress = sameBase || device.progress.paragraph > remote.progress.paragraph ? device.progress : remote.progress
+    progress = device.progress.paragraph > remote.progress.paragraph ? device.progress : remote.progress
   }
   const article = { ...selected, id: item.id, progress }
   const upload = !remote || !keepCloud || progress.paragraph !== remote.progress.paragraph
@@ -132,11 +137,13 @@ export async function transfer(plan: Preview, choices: Choices, active: () => bo
   check((await api<Priorities>('priorities')).version === priorities.version)
   const current = await savedLibrary()
   check(active() && (current ? matchesSnapshot(current, local) : !local.revision))
-  for (const { id, article, remote, copy, opId, upload } of items) {
+  for (const { id, article, remote, copy, opId, upload, changed } of items) {
     if (!upload) continue
-    const images = await encode(copy)
+    const body = remote && !changed
+      ? { opId, merge: remote, archived: article.archived, paragraph: article.progress.paragraph }
+      : { opId, article, reading: copy?.reading ?? null, images: await encode(copy), replace: remote }
     check(active())
-    const saved = await api<{ id: string }>('import', { opId, article, reading: copy?.reading ?? null, images, replace: remote })
+    const saved = await api<{ id: string }>('import', body)
     check(saved.id === id)
   }
   const archived = new Set(items.filter(item => item.article.archived).map(item => item.id))
@@ -155,7 +162,7 @@ export async function transfer(plan: Preview, choices: Choices, active: () => bo
     const copy = await cloudCopy(article, active)
     if (copy) copies[article.id] = copy
     if (item) {
-      check(key(article) === key(item.article) && article.archived === item.article.archived &&
+      check(key(article) === key(item.article) && article.title === item.article.title && article.archived === item.article.archived &&
         article.progress.paragraph === item.article.progress.paragraph && await equal(copy, item.copy))
       expected.delete(article.id)
     }
@@ -165,8 +172,6 @@ export async function transfer(plan: Preview, choices: Choices, active: () => bo
   await replaceLibrary({ articles, copies }, expiresAt, device => {
     check(active() && !device.outbox.length && matchesSnapshot(device, local))
   })
-  localStorage.setItem('cloudUntil', String(expiresAt))
-  localStorage.setItem('session', crypto.randomUUID())
 }
 
 export async function disconnect() {
@@ -178,7 +183,7 @@ export async function disconnect() {
   if (!synced || await pending()) throw changed
   await navigator.locks.request('lazy-read-sync', async () => {
     if (!active()) throw changed
-    const state = await syncCopies(synced, true, active, () => {})
+    const state = await syncCopies(synced, true, active)
     if (!state || synced.articles.some(a => a.status === 'preparing' || (a.status === 'ready' && state[a.id] !== 'complete')) ||
       (!import.meta.env.DEV && !await shellReady())) throw incomplete
     const local = await snapshot()
@@ -189,9 +194,7 @@ export async function disconnect() {
       if (started !== session() || device.outbox.length || pendingProgress() || !matchesSnapshot(device, local)) throw changed
       device.articles = local.articles
       device.expiresAt = 0
-    })
-    chooseLocal()
-    localStorage.removeItem('cloudUntil')
+    }, 'local')
     forgetPositions()
   })
 }

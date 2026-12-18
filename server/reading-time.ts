@@ -1,4 +1,5 @@
 import { parseHTML } from "linkedom";
+import { readingMinutes } from "../content/text";
 
 export function remainingMinutes(html: string, paragraph: number) {
   if (!paragraph) return null;
@@ -10,5 +11,5 @@ export function remainingMinutes(html: string, paragraph: number) {
     while (start.previousSibling) start.previousSibling.remove();
     start = start.parentElement!;
   }
-  return Math.max(1, Math.ceil(document.body.innerText.trim().split(/\s+/).length / 220));
+  return readingMinutes(document.body.innerText.trim().split(/\s+/).length);
 }

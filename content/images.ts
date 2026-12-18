@@ -4,6 +4,17 @@ import type { FetchSource } from "./response";
 export const maxImageBytes = 1_500_000;
 export const maxTotalBytes = 6_000_000;
 export const maxImages = 8;
+export const imagePathPattern = /^\/(?:local-media|api\/media\/[a-f0-9-]+\/\d+)\/\d+$/;
+
+export function localImagePath(index: number) {
+  return "/local-media/" + index;
+}
+
+export function cloudImagePath(key: string) {
+  return "/api/media/" + key;
+}
+
+export const maxImagePathLength = cloudImagePath(`${"0".repeat(36)}/${Number.MAX_SAFE_INTEGER}/${maxImages - 1}`).length;
 
 function jpeg(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
@@ -28,6 +39,7 @@ function jpeg(bytes: Uint8Array) {
 const signatures: Record<string, (bytes: Uint8Array) => boolean> = {
   "image/png": bytes => bytes.length > 57 && String.fromCharCode(...bytes.subarray(0, 8)) === "\x89PNG\r\n\x1a\n" &&
     String.fromCharCode(...bytes.subarray(12, 16)) === "IHDR" &&
+    bytes.subarray(16, 20).some(Boolean) && bytes.subarray(20, 24).some(Boolean) &&
     String.fromCharCode(...bytes.subarray(-8, -4)) === "IEND",
   "image/jpeg": jpeg,
   "image/webp": bytes => /^RIFF[\s\S]{4}WEBPVP8[ LX]$/.test(String.fromCharCode(...bytes.subarray(0, 16))) &&
@@ -36,8 +48,17 @@ const signatures: Record<string, (bytes: Uint8Array) => boolean> = {
     bytes.includes(0x2c, 13) && bytes.at(-1) === 0x3b,
 };
 
-export function validImage(type: string, bytes: Uint8Array) {
+function validImage(type: string, bytes: Uint8Array) {
   return bytes.length >= 20 && bytes.length <= maxImageBytes && Object.hasOwn(signatures, type) && signatures[type](bytes);
+}
+
+export function imageBudget() {
+  let remaining = maxTotalBytes;
+  return (type: string, bytes: Uint8Array) => {
+    if (bytes.length > remaining || !validImage(type, bytes)) return false;
+    remaining -= bytes.length;
+    return true;
+  };
 }
 
 export async function collectImages(

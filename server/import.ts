@@ -1,19 +1,27 @@
 import { z } from "zod";
-import { maxImageBytes, maxTotalBytes, validImage } from "../content/images";
-import { hasArticleText, maxReadingBytes } from "../content/text";
-import { sanitizeCopy } from "../content/markup";
+import { cloudImagePath, imageBudget, maxImageBytes } from "../content/images";
+import { maxReadingBytes } from "../content/text";
+import { sanitizeReading } from "../content/markup";
 import { articleSchema, imagePathSchema, readingSchema } from "../content/portable";
-import { attemptLifetime, queueImageCleanup, visibleStatus } from "./articles";
+import { attemptLifetime, queueImageCleanup, readArticle, visibleStatus } from "./articles";
 import { remainingMinutes } from "./reading-time";
 import { removePriority } from "./priorities";
 import { cleanupImages } from "./images";
 import { unseen } from "./receipts";
 import { normalizedUrl } from "./url";
 
+const reviewed = articleSchema.safeExtend({ contentVersion: z.int().nonnegative() });
+const metadata = z.strictObject({
+  opId: z.uuid(),
+  merge: reviewed,
+  paragraph: z.int().nonnegative(),
+  archived: z.boolean(),
+});
+
 const transfer = z.strictObject({
   opId: z.uuid(),
   article: articleSchema,
-  replace: articleSchema.safeExtend({ contentVersion: z.int().nonnegative() }).optional(),
+  replace: reviewed.optional(),
   reading: readingSchema.nullable(),
   images: z.record(imagePathSchema, z.strictObject({
     type: z.string(), data: z.base64().max(Math.ceil(maxImageBytes / 3) * 4),
@@ -25,15 +33,13 @@ function prepare({ article, reading, images }: z.infer<typeof transfer>) {
   if (Object.keys(images).length !== (reading?.images.length ?? 0)) return;
   if (!reading) return [];
   const media = [];
-  let remaining = maxTotalBytes;
-  reading.html = sanitizeCopy(reading.html, reading.images, article.url);
-  if (!hasArticleText(reading.html)) return;
+  const accept = imageBudget();
+  if (!sanitizeReading(reading, article.url)) return;
   for (const path of reading.images) {
-    if (!images[path] || !reading.html.includes(`<img src="${path}"`)) return;
+    if (!images[path]) return;
     const { type, data } = images[path];
     const bytes = Buffer.from(data, "base64");
-    if (!validImage(type, bytes) || bytes.length > remaining) return;
-    remaining -= bytes.length;
+    if (!accept(type, bytes)) return;
     media.push({ type, bytes });
   }
   return media;
@@ -83,14 +89,38 @@ function writeArticle(
   ];
 }
 
+async function mergeMetadata(db: D1Database, { merge, archived, paragraph, opId }: z.infer<typeof metadata>, replay: D1PreparedStatement) {
+  const { id, progress } = merge;
+  if (paragraph < progress.paragraph || (paragraph !== progress.paragraph && merge.status !== "ready")) return "invalid";
+  const advance = paragraph > progress.paragraph;
+  const reading = advance && await readArticle(db, id);
+  const match = `id = ? AND coalesce(startedAt, 0) = ? AND archived = ? AND paragraph = ?
+    AND progressVersion = ? AND ${visibleStatus} = ? AND ${unseen}`;
+  const args = [id, merge.contentVersion, merge.archived, progress.paragraph, progress.version,
+    Date.now() - attemptLifetime, merge.status, opId];
+  const results = await db.batch<{ id: string }>([
+    ...archived ? [removePriority(db, match).bind(id, ...args)] : [],
+    db.prepare(`
+      UPDATE articles SET archived = ?, paragraph = ?, progressVersion = progressVersion + ?,
+        remainingMinutes = CASE WHEN ? THEN ? ELSE remainingMinutes END
+      WHERE ${match}
+    `).bind(archived, paragraph, Number(advance), advance, reading ? remainingMinutes(reading.html, paragraph) : null, ...args),
+    db.prepare("INSERT INTO syncReceipts (opId, id) SELECT ?, ? WHERE changes() = 1").bind(opId, id),
+    replay,
+  ]);
+  return results.at(-1)!.results[0]?.id ?? "conflict";
+}
+
 export async function importArticle(env: Env, body: unknown) {
-  const request = transfer.safeParse(body);
+  const request = z.union([transfer, metadata]).safeParse(body);
   if (!request.success) return "invalid";
   const { DB: db } = env;
-  const { opId, article, reading, replace } = request.data;
+  const { opId } = request.data;
   const replay = db.prepare("SELECT id FROM syncReceipts WHERE opId = ?").bind(opId);
   const previous = await replay.first<string>("id");
   if (previous) return previous;
+  if ("merge" in request.data) return mergeMetadata(db, request.data, replay);
+  const { article, reading, replace } = request.data;
   const media = prepare(request.data);
   if (!media) return "invalid";
 
@@ -102,7 +132,7 @@ export async function importArticle(env: Env, body: unknown) {
     const prefix = `${id}/${version}/`;
     let reader = null;
     if (reading) {
-      const paths = reading.images.map((_, i) => "/api/media/" + prefix + i);
+      const paths = reading.images.map((_, i) => cloudImagePath(prefix + i));
       const html = reading.html.replace(/<img src="([^"]+)"/g, (_, path) =>
         `<img src="${paths[reading.images.indexOf(path)]}"`
       );

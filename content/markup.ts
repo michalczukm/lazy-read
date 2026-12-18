@@ -1,7 +1,8 @@
 import { parseHTML } from "linkedom";
 import { publicUrl } from "../server/url";
-import { maxImages } from "./images";
-import { escapeText } from "./text";
+import type { Reading } from "../shared";
+import { imagePathPattern, maxImages } from "./images";
+import { escapeText, hasArticleText } from "./text";
 
 type MarkupNode = {
   nodeType: number
@@ -24,9 +25,10 @@ function escapeAttribute(text: string) {
   return escapeText(text).replaceAll('"', "&quot;");
 }
 
-export function sanitizeCopy(html: string, images: string[], base: string) {
-  const { document } = parseHTML(`<html><body>${html}</body></html>`);
-  return sanitize(document.body, base, images).html;
+export function sanitizeReading(reading: Reading, base: string) {
+  const { document } = parseHTML(`<html><body>${reading.html}</body></html>`);
+  reading.html = sanitize(document.body, base, reading.images).html;
+  return hasArticleText(reading.html) && reading.images.every(path => reading.html.includes(`<img src="${path}"`));
 }
 
 export function sanitize(body: MarkupNode, base: string, images?: string[]) {
@@ -44,8 +46,7 @@ export function sanitize(body: MarkupNode, base: string, images?: string[]) {
       const alt = escapeAttribute(node.getAttribute("alt") || "");
       const raw = node.getAttribute("src") || "";
       if (images) {
-        const path = /^\/(?:local-media|api\/media\/[a-f0-9-]+\/\d+)\/\d+$/;
-        return path.test(raw) && images.includes(raw) ? `<img src="${raw}" alt="${alt}">` : alt;
+        return imagePathPattern.test(raw) && images.includes(raw) ? `<img src="${raw}" alt="${alt}">` : alt;
       }
       const src = resolve(raw);
       if (!src) return alt;

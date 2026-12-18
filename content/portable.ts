@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { publicUrl } from "../server/url";
-import { maxImages } from "./images";
+import { imagePathPattern, maxImages } from "./images";
 import { maxLanguageLength, maxMetadataLength, maxReadingBytes } from "./text";
 
 const nonnegative = z.int().nonnegative();
@@ -23,7 +23,7 @@ export const articleSchema = z.strictObject({
   (!article.archived || article.upNext === null)
 );
 
-export const imagePathSchema = z.string().max(128).regex(/^\/(?:local-media|api\/media\/[a-f0-9-]+\/\d+)\/\d+$/);
+export const imagePathSchema = z.string().max(128).regex(imagePathPattern);
 
 export const readingSchema = z.strictObject({
   html: z.string().min(1).max(maxReadingBytes),

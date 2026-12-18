@@ -39,10 +39,10 @@ export function useLibrary() {
     const active = () => run === generation.current && session() === started
     setError('')
     setPaused(expired())
+    if (locked() || isLocal()) void finishSignOut()
     if (locked()) {
       setLibrary(null)
       setCopies({})
-      void finishSignOut()
       return
     }
 

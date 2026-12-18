@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate, save, signIn } from './browser-helpers.mjs'
+import { browser, click, evaluate, save, signIn, see } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 import { illustration, publisher } from './publisher.mjs'
 
 const app = await serve(publisher(illustration))
-const see = text => browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
 
 try {
   const owner = await login(app)

@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
-import { browser, click, evaluate, signIn } from './browser-helpers.mjs'
+import { browser, click, evaluate, signIn, see } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 import { html, illustrated, illustration, page, prepared, publisher } from './publisher.mjs'
 
-const see = text => browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
 async function online(state) {
   const reported = await evaluate('navigator.onLine')
   await browser('set', 'offline', state ? 'off' : 'on')
@@ -144,6 +143,7 @@ try {
   await browser('reload')
   await online(true)
   await browser('wait', '--fn', '!document.body.innerText.includes("Offline ·")')
+  await browser('wait', '--fn', `performance.getEntriesByType('resource').some(r => r.name.endsWith('/api/articles/${city}/progress'))`)
   await openCity(42)
   await online(false)
   await readTo(12)

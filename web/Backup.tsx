@@ -5,6 +5,15 @@ import { isLocal, session } from './session'
 
 type Preview = { current: DeviceSnapshot, incoming: Snapshot }
 
+async function checkIllustrations({ copies }: Snapshot) {
+  for (const { images } of Object.values(copies)) {
+    for (const blob of Object.values(images)) {
+      const image = await createImageBitmap(blob)
+      image.close()
+    }
+  }
+}
+
 export function Backup({ refresh }: { refresh: () => Promise<void> }) {
   const input = useRef<HTMLInputElement>(null)
   const [preview, setPreview] = useState<Preview>()
@@ -27,10 +36,12 @@ export function Backup({ refresh }: { refresh: () => Promise<void> }) {
       const { exportBackup, readBackup } = await import('./backupFile')
       if (file) {
         const incoming = await readBackup(file)
+        await checkIllustrations(incoming)
         if (!isLocal() || !incoming.articles.length) throw new Error()
         setPreview({ current, incoming })
         setMessage('')
       } else {
+        await checkIllustrations(current)
         const backup = await exportBackup(current)
         if (session() !== started) throw new Error()
         const link = document.createElement('a')

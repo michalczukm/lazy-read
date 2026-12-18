@@ -41,7 +41,7 @@ Each ZIP can hold up to 256 MiB, 10,000 articles and 20,000 files including the 
 
 1. While online, choose **Settings → Enable cloud sync**, enter the owner password and tap **Preview transfer**. Check additions and matches. You can **Cancel** before anything uploads.
 2. Choose **This device** or **Cloud** if the copies differ or only one is archived. For Cloud deletions, choose **Keep as new** or **Remove from this device too**.
-3. Tap **Transfer and sync** to merge the whole library. Your Up next order comes first, then remaining Cloud priorities. Reading positions are compared only for identical copies.
+3. Tap **Transfer and sync** to merge the whole library. Your Up next order comes first, then remaining Cloud priorities. For identical copies, you resume at the farther paragraph. For different copies, you keep the position in the version you chose. After the transfer, Cloud saves your place even when you scroll back.
 
 If interrupted, the device stays Local. Cloud may already contain some uploads. Preview again before retrying.
 

@@ -7,6 +7,7 @@ export function isLocal() {
 }
 
 export function chooseLocal() {
+  if (session() === 'logout') localStorage.setItem('pendingLogout', 'yes')
   localStorage.setItem('session', 'local')
 }
 
@@ -26,14 +27,16 @@ export function canSync() {
 let revoking: Promise<void> | undefined
 
 export function finishSignOut() {
-  if (session() !== 'logout' || !navigator.onLine) return
+  if (!navigator.onLine || (session() !== 'logout' && !localStorage.getItem('pendingLogout'))) return
   revoking ??= api('logout', {}, true)
     .catch(error => {
       if (!(error instanceof ApiError && error.status === 401)) return false
       return true
     })
     .then(done => {
-      if (done && session() === 'logout') localStorage.setItem('session', 'locked')
+      if (!done) return
+      localStorage.removeItem('pendingLogout')
+      if (session() === 'logout') localStorage.setItem('session', 'locked')
     })
     .finally(() => { revoking = undefined })
   return revoking
