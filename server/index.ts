@@ -106,6 +106,10 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     return Response.json({ ok: true });
   }
   if (!owner) return error(401, "Sign in to open your library.");
+  if (route === "GET /api/retired") {
+    const { results } = await env.DB.prepare("SELECT id FROM retiredArticles").all<{ id: string }>();
+    return Response.json(results.map(row => row.id));
+  }
   if (route === "GET /api/priorities") return Response.json(await priorities(env.DB));
   if (route === "POST /api/priorities") {
     const body = await readJson(request, 1_000_000);

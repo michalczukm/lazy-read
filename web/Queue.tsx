@@ -82,7 +82,7 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
     document.getElementById(id)?.focus({ preventScroll: true })
   }, [current])
   if (current) {
-    return <Reader key={current.id} offline={offline} article={current} refresh={refresh} appearance={appearance} back={back} />
+    return <Reader key={current.id + current.contentVersion} offline={offline} article={current} refresh={refresh} appearance={appearance} back={back} />
   }
 
   function list(rows: Article[]) {
