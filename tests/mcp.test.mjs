@@ -1,23 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import { login } from './client.mjs'
 import { setup } from './harness.mjs'
-import { authorize, clientId, connections, register, resource, withChatGPT } from './oauth.mjs'
+import { connect } from './mcp.mjs'
+import { authorize, clientId, connections, register, withChatGPT } from './oauth.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
-
-async function connect(t, app, identity, origin, approval) {
-  const { access_token } = await authorize(app, identity, approval)
-  const headers = { authorization: `Bearer ${access_token}` }
-  if (origin) headers.origin = origin
-  const client = new Client({ name: 'reader-test', version: '1' })
-  t.after(() => client.close())
-  await client.connect(new StreamableHTTPClientTransport(new URL(resource), {
-    requestInit: { headers },
-    fetch: app.request,
-  }))
-  return client
-}
 
 test('ChatGPT discovers just one read and one save tool after authorization', async t => {
   const app = await setup(t, withChatGPT())

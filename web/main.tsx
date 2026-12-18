@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { Assistance } from './Assistance'
 import { useLibrary } from './useLibrary'
-import { chooseLocal, isLocal, session, signIn } from './session'
+import { chooseLocal, isLocal, locked, session, signIn } from './session'
 import { messageFor } from './api'
 import { Queue } from './Queue'
 import { Settings } from './Settings'
@@ -63,7 +63,10 @@ function Setup({ refresh }: { refresh: Refresh }) {
       <p>Read and save offline either way.</p>
       <div className="modes">
         <button className="lazy-button" aria-label="Local" aria-describedby="local-summary"
-          onClick={() => { chooseLocal(); void refresh() }}>
+          onClick={() => {
+            if (locked()) chooseLocal()
+            void refresh()
+          }}>
           <Smartphone aria-hidden="true" />
           <span>Local<small id="local-summary">Only on this device. No account needed.</small></span>
         </button>
