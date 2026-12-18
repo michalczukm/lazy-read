@@ -7,6 +7,7 @@ import { usePriorityDrag } from './usePriorityDrag'
 import { SaveArticle } from './SaveArticle'
 import { ArticleLink } from './ArticleLink'
 import { Reader } from './Reader'
+import { session } from './session'
 import { Landscape } from './Landscape'
 import { ArticleActions, articleName } from './ArticleActions'
 
@@ -82,7 +83,8 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
     document.getElementById(id)?.focus({ preventScroll: true })
   }, [current])
   if (current) {
-    return <Reader key={current.id + current.contentVersion} offline={offline} article={current} refresh={refresh} appearance={appearance} back={back} />
+    return <Reader key={`${session()}:${current.id}:${current.contentVersion}`} offline={offline}
+      article={current} refresh={refresh} appearance={appearance} back={back} />
   }
 
   function list(rows: Article[]) {

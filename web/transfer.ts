@@ -115,8 +115,7 @@ function resolve(item: Preview['items'][number], choices: Choices) {
   const copy = keepCloud ? item.other : item.copy
   let progress = selected.progress
   if (remote && !changed) {
-    const sameBase = device.contentVersion === remote.contentVersion && device.progress.version === remote.progress.version
-    progress = sameBase || device.progress.paragraph > remote.progress.paragraph ? device.progress : remote.progress
+    progress = device.progress.paragraph > remote.progress.paragraph ? device.progress : remote.progress
   }
   const article = { ...selected, id: item.id, progress }
   const upload = !remote || !keepCloud || progress.paragraph !== remote.progress.paragraph
