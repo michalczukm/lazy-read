@@ -112,15 +112,15 @@ export async function savedCopy(id: string) {
   return (await storage).get('copies', id)
 }
 
-async function download(id: string, active: () => boolean) {
-  const db = await storage
-  let copy = await db.get('copies', id)
+export async function download(
+  id: string, active: () => boolean, copy?: Copy, save?: (copy: Copy) => Promise<unknown>,
+) {
   if (!copy) {
     if (!active()) return
     const { progress, ...reading } = await api<Reading & { progress: Progress }>('articles/' + id)
     if (!active()) return
     copy = { reading, images: {} }
-    await db.put('copies', copy, id)
+    await save?.(copy)
   }
   for (const path of copy.reading.images) {
     if (copy.images[path]) continue
@@ -133,7 +133,7 @@ async function download(id: string, active: () => boolean) {
     image.close()
     if (!active()) return
     copy.images[path] = blob
-    await db.put('copies', copy, id)
+    await save?.(copy)
   }
   return copy
 }
@@ -148,7 +148,8 @@ export async function syncCopies(
     if (!active()) return
     let copy
     try {
-      copy = online ? await download(id, active) : await db.get('copies', id)
+      copy = await db.get('copies', id)
+      if (online) copy = await download(id, active, copy, next => db.put('copies', next, id))
     } catch {
       if (!active()) return
       copy = await db.get('copies', id)
