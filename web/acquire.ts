@@ -14,6 +14,7 @@ const direct: FetchSource = async (source, types, maxBytes, signal = AbortSignal
     headers: { Accept: types.join(', ') },
     signal,
   })
+  if (response.status === 403) throw new TypeError('Access denied')
   const result = await readResponse(url, response, types, maxBytes)
   if (!result) throw new Error('Article unavailable')
   return result

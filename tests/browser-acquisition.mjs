@@ -14,6 +14,7 @@ const gallery = illustrated.replaceAll('Seasons in the valley', 'Two seasons')
   .replace('/missing.png', '/blocked.png')
 const pages = new Map([
   ['/gallery', gallery],
+  ['/forbidden', gallery.replaceAll('Two seasons', 'Forbidden image').replace('/blocked.png', '/forbidden.png')],
   ['/long', page('Long gallery', '<p>' + 'x'.repeat(1_498_500) + '</p>' +
     '<img src="/valley.png" alt="Map"><img src="/blocked.png" alt="Bay">'.repeat(10))],
 ])
@@ -22,7 +23,7 @@ const site = createServer({ key: pem, cert: pem }, async (request, response) => 
   direct.push({ path: request.url, headers: request.headers })
   const fixture = pages.has(request.url) ? html(pages.get(request.url)) : illustration({ pathname: request.url })
   if (!['/denied', '/blocked.png'].includes(request.url)) response.setHeader('Access-Control-Allow-Origin', '*')
-  response.writeHead(fixture.status, Object.fromEntries(fixture.headers))
+  response.writeHead(request.url === '/forbidden.png' ? 403 : fixture.status, Object.fromEntries(fixture.headers))
   response.end(Buffer.from(await fixture.arrayBuffer()))
 })
 site.listen(0, '127.0.0.1')
@@ -32,7 +33,7 @@ const app = await serve(publisher(url => {
   assisted.push(url.pathname)
   if (url.pathname === '/denied') return html(page('The lighthouse', '<p>High towers near the water.</p>'))
   if (pages.has(url.pathname)) return html(pages.get(url.pathname))
-  if (url.pathname === '/blocked.png') return illustration({ pathname: '/valley.png' })
+  if (['/blocked.png', '/forbidden.png'].includes(url.pathname)) return illustration({ pathname: '/valley.png' })
   return new Response(null, { status: 404 })
 }))
 const see = text => browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
@@ -101,6 +102,12 @@ try {
   await click('Two seasons')
   await browser('wait', '--fn', 'document.querySelectorAll("article img").length === 2')
   await browser('wait', '--fn', '[...document.querySelectorAll("article img")].every(img => img.naturalWidth > 0)')
+  await click('Back')
+  await save('https://publisher.test/forbidden')
+  await see('Forbidden image')
+  assert.ok(assisted.includes('/forbidden.png'))
+  await click('Forbidden image')
+  await browser('wait', '--fn', 'document.querySelectorAll("article img").length === 2')
   await click('Back')
   await save('https://publisher.test/long')
   await see('Long gallery')
