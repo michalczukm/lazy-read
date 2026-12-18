@@ -151,17 +151,23 @@ export async function syncCloud(active: () => boolean) {
     if (!active()) return
     const remote = await api<Library>('library')
     if (!active()) return
+    const replaced = new Set<string>()
     const current = await updateLibrary((device, copies) => {
       if (!active() || device.outbox.length) return
-      const keep = new Set(remote.articles.filter(a => a.status === 'ready').map(a => a.id))
-      for (const article of device.articles) {
-        if (!keep.has(article.id)) void copies.delete(article.id)
+      const incoming = new Map(remote.articles.map(article => [article.id, article]))
+      for (const { id, url, contentVersion } of device.articles) {
+        const next = incoming.get(id)
+        // Pasted text already has a complete device copy when the server assigns its first revision.
+        const firstUpload = !url && contentVersion === undefined
+        const changed = next?.contentVersion !== contentVersion
+        if (changed && contentVersion !== undefined) replaced.add(id)
+        if (next?.status !== 'ready' || (changed && !firstUpload)) void copies.delete(id)
       }
       device.articles = remote.articles
       device.expiresAt = remote.expiresAt
     })
     if (!active() || current.outbox.length) return
-    await syncProgress(current)
+    await syncProgress(current, replaced)
     return current
   })
 }

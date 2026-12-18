@@ -68,9 +68,9 @@ export function pendingProgress() {
   return Object.keys(localStorage).some(key => key.startsWith(prefix) && stored(key.slice(prefix.length))?.pending)
 }
 
-export async function syncProgress(library: Library) {
+export async function syncProgress(library: Library, replaced: Set<string>) {
   const opened = session()
-  forgetPositions(new Set(library.articles.map(article => article.id)))
+  forgetPositions(new Set(library.articles.map(article => article.id).filter(id => !replaced.has(id))))
   for (const article of library.articles) {
     if (opened !== session() || !canSync()) return
     const position = stored(article.id)

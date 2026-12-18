@@ -5,9 +5,10 @@ import { canSync, locked, session } from './session'
 import { forgetPositions, localProgress, pendingProgress } from './progress'
 import { api, ApiError, request } from './api'
 
-export type DeviceLibrary = Library & { outbox: (Change & { opId: string })[] }
+export type DeviceLibrary = Library & { revision?: number, outbox: (Change & { opId: string })[] }
 export type Copy = { reading: Reading, images: Record<string, Blob> }
 export type Snapshot = { articles: Article[], copies: Record<string, Copy> }
+export type DeviceSnapshot = Snapshot & { revision: number }
 
 interface Device extends DBSchema {
   library: { key: string, value: DeviceLibrary }
@@ -38,21 +39,28 @@ export async function savedLibrary() {
 
 type Copies = IDBPObjectStore<Device, ['library', 'copies'], 'copies', 'readwrite'>
 
-export async function updateLibrary(change: (library: DeviceLibrary, copies: Copies) => void) {
+export async function updateLibrary(change: (library: DeviceLibrary, copies: Copies) => void | Promise<unknown>) {
   const opened = session()
   const tx = (await storage).transaction(['library', 'copies'], 'readwrite')
   const store = tx.objectStore('library')
   const current = normalize(await store.get('owner'))
   if (locked() || opened !== session()) throw new DOMException('Session changed.', 'AbortError')
-  change(current, tx.objectStore('copies'))
-  await Promise.all([store.put(current, 'owner'), tx.done])
+  try {
+    const writes = change(current, tx.objectStore('copies'))
+    current.revision = (current.revision ?? 0) + 1
+    await Promise.all([writes, store.put(current, 'owner'), tx.done])
+  } catch (error) {
+    try { tx.abort() } catch {}
+    await tx.done.catch(() => {})
+    throw error
+  }
   return current
 }
 
-export async function snapshot(): Promise<Snapshot> {
+export async function snapshot(): Promise<DeviceSnapshot> {
   const started = session()
   const tx = (await storage).transaction(['library', 'copies'])
-  const { articles } = normalize(await tx.objectStore('library').get('owner'))
+  const { articles, revision = 0 } = normalize(await tx.objectStore('library').get('owner'))
   const copies: Record<string, Copy> = {}
   await Promise.all(articles.map(async article => {
     const copy = await tx.objectStore('copies').get(article.id)
@@ -61,16 +69,31 @@ export async function snapshot(): Promise<Snapshot> {
     article.progress = { paragraph, version }
   }))
   if (locked() || started !== session()) throw new DOMException('Session changed.', 'AbortError')
-  return { articles, copies }
+  return { articles, copies, revision }
 }
 
-export async function replaceLibrary(data: Snapshot, expiresAt = 0): Promise<void> {
+export function matchesSnapshot(device: DeviceLibrary, expected: DeviceSnapshot) {
+  return (device.revision ?? 0) === expected.revision &&
+    device.articles.length === expected.articles.length &&
+    device.articles.every(({ id, progress }, index) => {
+      const current = localProgress(id, progress)
+      const saved = expected.articles[index]
+      return saved.id === id && current.paragraph === saved.progress.paragraph && current.version === saved.progress.version
+    })
+}
+
+export async function replaceLibrary(
+  data: Snapshot, expiresAt = 0, check?: (device: DeviceLibrary) => void,
+): Promise<void> {
   await updateLibrary((device, copies) => {
+    check?.(device)
     device.articles = data.articles
     device.expiresAt = expiresAt
     device.outbox = []
-    void copies.clear()
-    for (const [id, copy] of Object.entries(data.copies)) void copies.put(copy, id)
+    return Promise.all([
+      copies.clear(),
+      ...Object.entries(data.copies).map(([id, copy]) => copies.put(copy, id)),
+    ])
   })
   forgetPositions()
 }
@@ -89,15 +112,15 @@ export async function savedCopy(id: string) {
   return (await storage).get('copies', id)
 }
 
-async function download(id: string, active: () => boolean) {
-  const db = await storage
-  let copy = await db.get('copies', id)
+export async function download(
+  id: string, active: () => boolean, copy?: Copy, save?: (copy: Copy) => Promise<unknown>,
+) {
   if (!copy) {
     if (!active()) return
     const { progress, ...reading } = await api<Reading & { progress: Progress }>('articles/' + id)
     if (!active()) return
     copy = { reading, images: {} }
-    await db.put('copies', copy, id)
+    await save?.(copy)
   }
   for (const path of copy.reading.images) {
     if (copy.images[path]) continue
@@ -110,7 +133,7 @@ async function download(id: string, active: () => boolean) {
     image.close()
     if (!active()) return
     copy.images[path] = blob
-    await db.put('copies', copy, id)
+    await save?.(copy)
   }
   return copy
 }
@@ -125,7 +148,8 @@ export async function syncCopies(
     if (!active()) return
     let copy
     try {
-      copy = online ? await download(id, active) : await db.get('copies', id)
+      copy = await db.get('copies', id)
+      if (online) copy = await download(id, active, copy, next => db.put('copies', next, id))
     } catch {
       if (!active()) return
       copy = await db.get('copies', id)

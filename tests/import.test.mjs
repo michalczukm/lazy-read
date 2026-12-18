@@ -249,3 +249,16 @@ test('failed storage does not acknowledge the transfer or leave staged media beh
   assert.deepEqual(await app.media(), [])
   assert.deepEqual((await owner.library()).articles, [])
 })
+
+test('only the owner can preview deleted identities', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const original = item()
+  await upload(owner, original)
+  const id = original.article.id
+  await owner.post('/api/organize', { action: 'delete', id, confirmed: true, archived: false })
+  assert.equal((await app.request('/api/retired')).status, 401)
+  const response = await owner.get('/api/retired')
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), [id])
+})
