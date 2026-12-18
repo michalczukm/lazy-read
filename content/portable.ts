@@ -1,13 +1,14 @@
 import { z } from "zod";
 import { publicUrl } from "../server/url";
 import { maxImages } from "./images";
+import { maxLanguageLength, maxMetadataLength, maxReadingBytes } from "./text";
 
 const nonnegative = z.int().nonnegative();
 
 export const articleSchema = z.strictObject({
   id: z.uuid().lowercase(),
   url: z.string().refine(value => !value || !!publicUrl(value)),
-  title: z.string().max(16_384),
+  title: z.string().max(maxMetadataLength),
   createdAt: nonnegative.max(8_640_000_000_000_000),
   archived: z.boolean(),
   upNext: nonnegative.nullable(),
@@ -25,9 +26,9 @@ export const articleSchema = z.strictObject({
 export const imagePathSchema = z.string().max(128).regex(/^\/(?:local-media|api\/media\/[a-f0-9-]+\/\d+)\/\d+$/);
 
 export const readingSchema = z.strictObject({
-  html: z.string().min(1).max(1_500_000),
+  html: z.string().min(1).max(maxReadingBytes),
   images: z.array(imagePathSchema).max(maxImages).refine(images => new Set(images).size === images.length),
-  language: z.string().max(256),
-  byline: z.string().max(16_384),
+  language: z.string().max(maxLanguageLength),
+  byline: z.string().max(maxMetadataLength),
   frameBlocked: z.boolean(),
 });

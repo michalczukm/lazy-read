@@ -1,4 +1,5 @@
 import type { Article, Edit, Library, Reading } from '../shared'
+import { escapeText, maxReadingBytes, portableBytes } from '../content/text'
 import { normalizedUrl, publicUrl } from '../server/url'
 import { api, ApiError } from './api'
 import { pendingProgress, syncProgress } from './progress'
@@ -45,13 +46,9 @@ export async function saveText(input: string) {
   article.title = lines[0].slice(0, 100)
   article.minutes = Math.ceil(text.split(/\s+/).length / 220)
   article.status = 'ready'
-  const html = lines.map(line => {
-    const paragraph = document.createElement('p')
-    paragraph.textContent = line
-    return paragraph.outerHTML
-  }).join('')
+  const html = lines.map(line => `<p>${escapeText(line)}</p>`).join('')
   const reading: Reading = { html, byline: '', language: '', frameBlocked: true, images: [] }
-  if (new TextEncoder().encode(JSON.stringify(reading)).length > 1_500_000) {
+  if (portableBytes(reading) > maxReadingBytes) {
     throw new ApiError('This text is too long. Save it in smaller parts.', 400)
   }
   await updateLibrary((library, copies) => {

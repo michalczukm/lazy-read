@@ -1,6 +1,7 @@
 import type { Reading } from '../shared'
 import type { deviceCopy } from '../content/extract'
 import { applyImages, maxImages, maxTotalBytes } from '../content/images'
+import { hasArticleText, maxReadingBytes, portableBytes } from '../content/text'
 import { savedLibrary, updateLibrary } from './offline'
 import { isLocal } from './session'
 
@@ -51,7 +52,8 @@ async function assistedCopy(url: string): Promise<Prepared | null> {
 
 function fillImages(local: Prepared, assisted: Prepared) {
   if (!local.template || !local.fingerprint || local.fingerprint !== assisted.fingerprint) return
-  const { reading, images } = local.copy
+  const reading = { ...local.copy.reading, html: local.template }
+  const images = { ...local.copy.images }
   let size = Object.values(images).reduce((total, image) => total + image.size, 0)
   const sources: string[] = []
   for (let index = 0; index < maxImages; index++) {
@@ -63,8 +65,8 @@ function fillImages(local: Prepared, assisted: Prepared) {
     }
     if (images[path]) sources[index] = path
   }
-  reading.html = local.template
   applyImages(reading, sources)
+  if (hasArticleText(reading.html) && portableBytes(reading) <= maxReadingBytes) local.copy = { reading, images }
 }
 
 export async function prepareLocal(active: () => boolean) {

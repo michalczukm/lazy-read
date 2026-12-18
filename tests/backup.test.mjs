@@ -3,7 +3,9 @@ import { test } from 'node:test'
 import { hash } from 'node:crypto'
 import { build } from 'esbuild'
 import { unzipSync, zipSync } from 'fflate'
-import { diagram } from './publisher.mjs'
+import { diagram, html, page, publisher } from './publisher.mjs'
+import { setup } from './harness.mjs'
+import { jsonPost, login } from './client.mjs'
 
 const { outputFiles } = await build({
   entryPoints: ['web/backupFile.ts'], bundle: true, write: false, format: 'esm', platform: 'browser',
@@ -43,6 +45,27 @@ test('a portable ZIP preserves the Inbox, Up next, Archive, paragraphs and illus
   const blob = restored.copies[snapshot.articles[1].id].images[path]
   assert.equal(blob.type, 'image/png')
   assert.deepEqual(Buffer.from(await blob.arrayBuffer()), diagram)
+})
+
+test('extracted articles with long metadata survive backup and Cloud transfer', async t => {
+  const long = 'x'.repeat(17_000)
+  const source = page(long, '<p>A short article with a very long title and byline.</p>')
+    .replace('Jo Smith', long).replace('lang="en"', `lang="${long}"`)
+  const app = await setup(t, publisher(() => html(source)))
+  const article = library().articles[1]
+  const response = await app.request('/api/assist', jsonPost({ url: article.url }))
+  assert.equal(response.status, 200)
+  const { title, minutes, reading } = JSON.parse((await response.formData()).get('article'))
+  const backup = await exportBackup({
+    articles: [{ ...article, title, minutes }], copies: { [article.id]: { reading, images: {} } },
+  })
+  const { articles, copies } = await readBackup(backup)
+  const owner = await login(app)
+  const body = { opId: crypto.randomUUID(), article: articles[0], ...copies[article.id] }
+  assert.equal((await owner.post('/api/import', body)).status, 200)
+  assert.equal((await owner.library()).articles[0].title, long.slice(0, 16_384))
+  assert.equal(reading.byline.length, 16_384)
+  assert.equal(reading.language.length, 256)
 })
 
 test('corruption in either the ZIP envelope or a readable article invalidates the whole backup', async () => {
@@ -109,8 +132,20 @@ test('limits ZIP expansion, file count and byte sizes before interpreting entrie
   await assert.rejects(readBackup(oversized), /limit/)
   const tooManyArticles = await forged(manifest => { manifest.articles = Array(10_001).fill(null) })
   await assert.rejects(readBackup(tooManyArticles), /limit/)
-  const doubleEncoded = await forged((_, { reading }) => { reading.html += '"'.repeat(300_000) })
+  const doubleEncoded = await forged((_, { reading }) => { reading.html += '&'.repeat(300_000) })
   await assert.rejects(readBackup(doubleEncoded), /limit/)
+})
+
+test('restored copy sizes account for plain quotes and private image paths', async () => {
+  const quotes = '"'.repeat(260_000)
+  const file = await forged((_, { reading }) => { reading.html += `<p>${quotes}</p>` })
+  const { articles, copies } = await readBackup(file)
+  assert.ok(copies[articles[1].id].reading.html.endsWith(`<p>${quotes}</p>`))
+
+  const tooLarge = await forged((_, { reading }) => {
+    reading.html += 'x'.repeat(1_500_000 - Buffer.byteLength(JSON.stringify(reading)) - 50)
+  })
+  await assert.rejects(readBackup(tooLarge), /limit/)
 })
 
 test('export accepts previously downloaded copies while using the latest device progress', async () => {
@@ -129,7 +164,7 @@ test('export refuses to create an incomplete or unusable backup', async () => {
     copy => { delete copy.images[path] },
     copy => { copy.images[path] = new Blob(['not a PNG'], { type: 'image/png' }) },
     copy => { copy.reading.html = '<p>Illustration missing</p>' },
-    copy => { copy.reading.html = '"'.repeat(300_000) },
+    copy => { copy.reading.html += '&'.repeat(300_000) },
   ]) {
     const snapshot = library()
     change(snapshot.copies[snapshot.articles[1].id])

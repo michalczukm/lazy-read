@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { maxImageBytes, maxTotalBytes, validImage } from "../content/images";
+import { hasArticleText, maxReadingBytes } from "../content/text";
 import { sanitizeCopy } from "../content/markup";
 import { articleSchema, imagePathSchema, readingSchema } from "../content/portable";
 import { attemptLifetime, queueImageCleanup, visibleStatus } from "./articles";
@@ -26,7 +27,7 @@ function prepare({ article, reading, images }: z.infer<typeof transfer>) {
   const media = [];
   let remaining = maxTotalBytes;
   reading.html = sanitizeCopy(reading.html, reading.images, article.url);
-  if (!reading.html.replace(/<[^>]+>/g, "").trim()) return;
+  if (!hasArticleText(reading.html)) return;
   for (const path of reading.images) {
     if (!images[path] || !reading.html.includes(`<img src="${path}"`)) return;
     const { type, data } = images[path];
@@ -106,7 +107,7 @@ export async function importArticle(env: Env, body: unknown) {
         `<img src="${paths[reading.images.indexOf(path)]}"`
       );
       reader = JSON.stringify({ ...reading, html, images: paths });
-      if (new TextEncoder().encode(reader).length > 1_500_000) return "invalid";
+      if (new TextEncoder().encode(reader).length > maxReadingBytes) return "invalid";
     }
     for (const [index, { bytes, type }] of media.entries()) {
       await env.MEDIA.put(prefix + index, bytes, { httpMetadata: { contentType: type } });

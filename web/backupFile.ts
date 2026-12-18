@@ -4,10 +4,10 @@ import { maxImageBytes, maxImages, maxTotalBytes, validImage } from '../content/
 import { normalizedUrl } from '../server/url'
 import { sanitizeCopy } from '../content/markup'
 import { articleSchema, readingSchema } from '../content/portable'
+import { hasArticleText, maxReadingBytes, portableBytes } from '../content/text'
 import type { Snapshot } from './offline'
 
 const maxArchiveBytes = 256 * 1024 * 1024
-const maxReadingBytes = 1_500_000
 const maxArticles = 10_000
 
 function limit(size: number, max: number) {
@@ -59,8 +59,8 @@ async function checksum(bytes: Uint8Array<ArrayBuffer>) {
 function checkedRecord(value: unknown, base: string) {
   const { reading, types } = record.parse(value)
   reading.html = sanitizeCopy(reading.html, reading.images, base)
-  limit(encode(reading).length, maxReadingBytes)
-  if (!reading.html.replace(/<[^>]+>/g, '').trim()) throw new Error('Missing article text')
+  limit(portableBytes(reading), maxReadingBytes)
+  if (!hasArticleText(reading.html)) throw new Error('Missing article text')
   for (const path of reading.images) {
     if (!reading.html.includes(`<img src="${path}"`)) throw new Error('Unreferenced image')
   }

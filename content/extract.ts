@@ -3,6 +3,7 @@ import { parseHTML } from "linkedom";
 import type { Reading } from "../shared";
 import { collectImages } from "./images";
 import { sanitize } from "./markup";
+import { hasArticleText, maxLanguageLength, maxMetadataLength, maxReadingBytes, portableBytes } from "./text";
 import type { FetchSource } from "./response";
 
 function frameBlocked(headers: Headers) {
@@ -47,9 +48,10 @@ export async function extract(source: string, fetchSource: FetchSource, save: Pa
     if (heading === title || (prefix && heading === prefix + title)) first.remove();
   }
   const { html, imageUrls } = sanitize(clean.body, url);
+  const title = article.title.slice(0, maxMetadataLength);
   const reading: Reading = {
-    language: article.language,
-    byline: article.author,
+    language: article.language.slice(0, maxLanguageLength),
+    byline: article.author.slice(0, maxMetadataLength),
     frameBlocked: frameBlocked(headers),
     html,
     images: [],
@@ -58,9 +60,10 @@ export async function extract(source: string, fetchSource: FetchSource, save: Pa
     throw new Error("No article text");
   }
   const blocked = await collectImages(reading, imageUrls, fetchSource, save);
+  if (!hasArticleText(reading.html)) throw new Error("No article text");
   // Leave room for metadata and URLs within D1's 2,000,000-byte row limit.
-  if (new TextEncoder().encode(JSON.stringify(reading) + article.title).length > 1_500_000) throw new Error("Article too large");
-  return { title: article.title, minutes: Math.max(1, Math.ceil(article.wordCount / 220)), reading, html, imageUrls, blocked };
+  if (portableBytes(reading) > maxReadingBytes) throw new Error("Article too large");
+  return { title, minutes: Math.max(1, Math.ceil(article.wordCount / 220)), reading, html, imageUrls, blocked };
 }
 
 export async function deviceCopy(source: string, fetchSource: FetchSource) {
