@@ -3,6 +3,7 @@ import { ChevronDown, Copy, KeyRound, Plug, Settings as Gear, Share, X } from 'l
 import { Assistance } from './Assistance'
 import { api, messageFor } from './api'
 import { canSync, isLocal } from './session'
+import { Transfer } from './Transfer'
 import './settings.css'
 
 type SettingsProps = { refresh: () => Promise<void> }
@@ -89,6 +90,7 @@ function SettingsDialog({ close, refresh }: SettingsProps & { close: () => void 
         ? <p>This library stays on this device. Clearing site data will remove it.</p>
         : <button className="lazy-button" onClick={refresh} disabled={!canSync()}>Sync now</button>}
       {isLocal() && <Assistance />}
+      <Transfer refresh={refresh} />
       {canSync() && <Integrations />}
     </dialog>
   )

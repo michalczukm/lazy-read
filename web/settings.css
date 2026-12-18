@@ -108,3 +108,17 @@
     display: none;
   }
 }
+.transfer-choice {
+  min-width: 0;
+  border: 1px solid var(--lazy-color-line);
+  border-radius: var(--lazy-radius-control);
+}
+.transfer-choice label {
+  display: flex;
+  gap: 0.5rem;
+  padding-block: 0.5rem;
+  cursor: pointer;
+}
+.transfer-choice input {
+  accent-color: var(--lazy-color-accent);
+}
