@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { maxImageBytes, maxTotalBytes, validImage } from "../content/images";
-import { hasArticleText, maxReadingBytes } from "../content/text";
-import { sanitizeCopy } from "../content/markup";
+import { cloudImagePath, imageBudget, maxImageBytes } from "../content/images";
+import { maxReadingBytes } from "../content/text";
+import { sanitizeReading } from "../content/markup";
 import { articleSchema, imagePathSchema, readingSchema } from "../content/portable";
 import { attemptLifetime, queueImageCleanup, readArticle, visibleStatus } from "./articles";
 import { remainingMinutes } from "./reading-time";
@@ -33,15 +33,13 @@ function prepare({ article, reading, images }: z.infer<typeof transfer>) {
   if (Object.keys(images).length !== (reading?.images.length ?? 0)) return;
   if (!reading) return [];
   const media = [];
-  let remaining = maxTotalBytes;
-  reading.html = sanitizeCopy(reading.html, reading.images, article.url);
-  if (!hasArticleText(reading.html)) return;
+  const accept = imageBudget();
+  if (!sanitizeReading(reading, article.url)) return;
   for (const path of reading.images) {
-    if (!images[path] || !reading.html.includes(`<img src="${path}"`)) return;
+    if (!images[path]) return;
     const { type, data } = images[path];
     const bytes = Buffer.from(data, "base64");
-    if (!validImage(type, bytes) || bytes.length > remaining) return;
-    remaining -= bytes.length;
+    if (!accept(type, bytes)) return;
     media.push({ type, bytes });
   }
   return media;
@@ -134,7 +132,7 @@ export async function importArticle(env: Env, body: unknown) {
     const prefix = `${id}/${version}/`;
     let reader = null;
     if (reading) {
-      const paths = reading.images.map((_, i) => "/api/media/" + prefix + i);
+      const paths = reading.images.map((_, i) => cloudImagePath(prefix + i));
       const html = reading.html.replace(/<img src="([^"]+)"/g, (_, path) =>
         `<img src="${paths[reading.images.indexOf(path)]}"`
       );

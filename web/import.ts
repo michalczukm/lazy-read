@@ -1,6 +1,6 @@
 import type { Reading } from '../shared'
 import type { deviceCopy } from '../content/extract'
-import { applyImages, maxImages, maxTotalBytes } from '../content/images'
+import { applyImages, localImagePath, maxImages, maxTotalBytes } from '../content/images'
 import { hasArticleText, maxReadingBytes, portableBytes } from '../content/text'
 import { savedLibrary, updateLibrary } from './offline'
 import { isLocal } from './session'
@@ -57,7 +57,7 @@ function fillImages(local: Prepared, assisted: Prepared) {
   let size = Object.values(images).reduce((total, image) => total + image.size, 0)
   const sources: string[] = []
   for (let index = 0; index < maxImages; index++) {
-    const path = '/local-media/' + index
+    const path = localImagePath(index)
     const extra = assisted.copy.images[path]
     if (!images[path] && extra && size + extra.size <= maxTotalBytes) {
       images[path] = extra

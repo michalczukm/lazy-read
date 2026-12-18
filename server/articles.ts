@@ -1,4 +1,5 @@
 import { cleanupImages } from "./images";
+import { cloudImagePath } from "../content/images";
 import { extract } from "../content/extract";
 import { fetchRemote } from "./remote";
 import type { Article, Progress } from "../shared";
@@ -92,7 +93,7 @@ async function prepare(env: Env, id: string, url: string, startedAt: number) {
       const key = `${id}/${startedAt}/${index}`;
       await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: type } });
       uploaded = true;
-      return "/api/media/" + key;
+      return cloudImagePath(key);
     });
     const body = JSON.stringify(reading);
     const result = await env.DB.prepare(`

@@ -1,5 +1,5 @@
 import type { Article, Edit, Library, Reading } from '../shared'
-import { escapeText, maxReadingBytes, portableBytes } from '../content/text'
+import { escapeText, maxReadingBytes, portableBytes, readingMinutes } from '../content/text'
 import { normalizedUrl, publicUrl } from '../server/url'
 import { api, ApiError } from './api'
 import { pendingProgress, syncProgress } from './progress'
@@ -44,7 +44,7 @@ export async function saveText(input: string) {
   const lines = text.split(/[\r\n]+/)
   const article = create('')
   article.title = lines[0].slice(0, 100)
-  article.minutes = Math.ceil(text.split(/\s+/).length / 220)
+  article.minutes = readingMinutes(text.split(/\s+/).length)
   article.status = 'ready'
   const html = lines.map(line => `<p>${escapeText(line)}</p>`).join('')
   const reading: Reading = { html, byline: '', language: '', frameBlocked: true, images: [] }

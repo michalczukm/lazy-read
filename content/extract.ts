@@ -1,9 +1,9 @@
 import Defuddle from "defuddle";
 import { parseHTML } from "linkedom";
 import type { Reading } from "../shared";
-import { collectImages } from "./images";
+import { collectImages, localImagePath } from "./images";
 import { sanitize } from "./markup";
-import { hasArticleText, maxLanguageLength, maxMetadataLength, maxReadingBytes, portableBytes } from "./text";
+import { hasArticleText, maxLanguageLength, maxMetadataLength, maxReadingBytes, portableBytes, readingMinutes } from "./text";
 import type { FetchSource } from "./response";
 
 function frameBlocked(headers: Headers) {
@@ -63,13 +63,13 @@ export async function extract(source: string, fetchSource: FetchSource, save: Pa
   if (!hasArticleText(reading.html)) throw new Error("No article text");
   // Leave room for metadata and URLs within D1's 2,000,000-byte row limit.
   if (portableBytes(reading) > maxReadingBytes) throw new Error("Article too large");
-  return { title, minutes: Math.max(1, Math.ceil(article.wordCount / 220)), reading, html, imageUrls, blocked };
+  return { title, minutes: readingMinutes(article.wordCount), reading, html, imageUrls, blocked };
 }
 
 export async function deviceCopy(source: string, fetchSource: FetchSource) {
   const images: Record<string, Blob> = {};
   const { title, minutes, reading, html, imageUrls, blocked } = await extract(source, fetchSource, async (index, bytes, type) => {
-    const path = "/local-media/" + index;
+    const path = localImagePath(index);
     images[path] = new Blob([bytes], { type });
     return path;
   });

@@ -1,4 +1,5 @@
 import type { Reading } from "../shared";
+import { maxImagePathLength } from "./images";
 
 export const maxMetadataLength = 16_384;
 export const maxLanguageLength = 256;
@@ -12,7 +13,9 @@ export function hasArticleText(html: string) {
   return !!html.replace(/<[^>]+>/g, "").trim();
 }
 
-const maxImagePathLength = `/api/media/${"0".repeat(36)}/${Number.MAX_SAFE_INTEGER}/0`.length;
+export function readingMinutes(words: number) {
+  return Math.max(1, Math.ceil(words / 220));
+}
 
 export function portableBytes(reading: Reading) {
   let bytes = new TextEncoder().encode(JSON.stringify(reading)).length;
