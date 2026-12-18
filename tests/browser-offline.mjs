@@ -144,6 +144,7 @@ try {
   await browser('reload')
   await online(true)
   await browser('wait', '--fn', '!document.body.innerText.includes("Offline ·")')
+  await browser('wait', '--fn', `performance.getEntriesByType('resource').some(r => r.name.endsWith('/api/articles/${city}/progress'))`)
   await openCity(42)
   await online(false)
   await readTo(12)

@@ -7,12 +7,13 @@ import { api, ApiError, request } from './api'
 
 export type DeviceLibrary = Library & { revision?: number, outbox: (Change & { opId: string })[] }
 export type Copy = { reading: Reading, images: Record<string, Blob> }
+type StoredCopy = Copy & { contentVersion?: number }
 export type Snapshot = { articles: Article[], copies: Record<string, Copy> }
 export type DeviceSnapshot = Snapshot & { revision: number }
 
 interface Device extends DBSchema {
   library: { key: string, value: DeviceLibrary }
-  copies: { key: string, value: Copy }
+  copies: { key: string, value: StoredCopy }
 }
 
 const storage = openDB<Device>('lazy-read', 1, {
@@ -81,7 +82,7 @@ export async function snapshot(): Promise<DeviceSnapshot> {
   const copies: Record<string, Copy> = {}
   await Promise.all(articles.map(async article => {
     const copy = await tx.objectStore('copies').get(article.id)
-    if (copy) copies[article.id] = copy
+    if (copy && copy.contentVersion === article.contentVersion) copies[article.id] = copy
     const { paragraph, version } = localProgress(article.id, article.progress)
     article.progress = { paragraph, version }
   }))
@@ -109,7 +110,10 @@ export async function replaceLibrary(
     device.outbox = []
     return Promise.all([
       copies.clear(),
-      ...Object.entries(data.copies).map(([id, copy]) => copies.put(copy, id)),
+      ...data.articles.map(({ id, contentVersion }) => {
+        const copy = data.copies[id]
+        if (copy) return copies.put({ ...copy, contentVersion }, id)
+      }),
     ])
   }, expiresAt ? crypto.randomUUID() : undefined)
   forgetPositions()
@@ -125,8 +129,19 @@ export async function forgetLibrary() {
   return true
 }
 
-export async function savedCopy(id: string) {
-  return (await storage).get('copies', id)
+export async function savedCopy({ id, contentVersion }: Article) {
+  const copy = await (await storage).get('copies', id)
+  return copy?.contentVersion === contentVersion ? copy : undefined
+}
+
+async function saveDownload({ id, contentVersion }: Article, copy: Copy, active: () => boolean) {
+  const tx = (await storage).transaction(['library', 'copies'], 'readwrite')
+  const current = await tx.objectStore('library').get('owner')
+  const article = current?.articles.find(item => item.id === id)
+  if (!active() || article?.status !== 'ready' || article.contentVersion !== contentVersion) {
+    throw new DOMException('Article changed.', 'AbortError')
+  }
+  await Promise.all([tx.objectStore('copies').put({ ...copy, contentVersion }, id), tx.done])
 }
 
 export async function download(
@@ -155,32 +170,46 @@ export async function download(
   return copy
 }
 
+function availability(copy?: Copy): CopyStatus {
+  if (!copy) return 'online'
+  return copy.reading.images.every(path => copy.images[path]) ? 'complete' : 'text'
+}
+
 export async function syncCopies(
-  library: Library, online: boolean, active: () => boolean, report: (state: Availability) => void,
+  library: Library, online: boolean, active: () => boolean, report?: (state: Availability) => void,
 ) {
-  const db = await storage
-  const queue = library.articles.filter(article => article.status === 'ready')
+  const queue: Article[] = []
   const state: Availability = {}
-  for (const { id } of queue) {
+  for (const article of library.articles) {
+    if (!active()) return
+    if (article.status !== 'ready') continue
+    const status = availability(await savedCopy(article))
+    if (status !== 'online' || !online) state[article.id] = status
+    if (online && status !== 'complete') queue.push(article)
+  }
+  if (!active()) return
+  report?.(queue.length ? { ...state } : state)
+  for (const article of queue) {
+    const { id } = article
     if (!active()) return
     let copy
     try {
-      copy = await db.get('copies', id)
-      if (online) copy = await download(id, active, copy, next => db.put('copies', next, id))
+      copy = await download(id, active, await savedCopy(article), next => saveDownload(article, next, active))
     } catch {
       if (!active()) return
-      copy = await db.get('copies', id)
+      copy = await savedCopy(article)
     }
     if (!active()) return
-    const complete = copy?.reading.images.every(path => copy?.images[path])
-    state[id] = !copy ? 'online' : complete ? 'complete' : 'text'
-    report({ ...state })
+    const status = availability(copy)
+    if (state[id] === status) continue
+    state[id] = status
+    report?.({ ...state })
   }
   return state
 }
 
 export async function openReading(article: Article, urls: string[]): Promise<Reading & { progress: Progress }> {
-  const copy = await (await storage).get('copies', article.id)
+  const copy = await savedCopy(article)
   if (copy) {
     let html = copy.reading.html
     for (const [path, blob] of Object.entries(copy.images)) {

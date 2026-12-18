@@ -117,7 +117,7 @@ async function flush(active: () => boolean) {
     if (change.action === 'text') {
       const article = device.articles.find(item => item.id === id)
       if (article) {
-        const copy = await savedCopy(id)
+        const copy = await savedCopy(article)
         if (!active()) return
         if (!copy) {
           if ((await savedLibrary())?.articles.some(item => item.id === id)) {
@@ -154,6 +154,7 @@ export async function syncCloud(active: () => boolean) {
     const replaced = new Set<string>()
     const current = await updateLibrary((device, copies) => {
       if (!active() || device.outbox.length) return
+      const tagged = []
       const incoming = new Map(remote.articles.map(article => [article.id, article]))
       for (const { id, url, contentVersion } of device.articles) {
         const next = incoming.get(id)
@@ -162,9 +163,13 @@ export async function syncCloud(active: () => boolean) {
         const changed = next?.contentVersion !== contentVersion
         if (changed && contentVersion !== undefined) replaced.add(id)
         if (next?.status !== 'ready' || (changed && !firstUpload)) void copies.delete(id)
+        else if (firstUpload) tagged.push(copies.get(id).then(copy => {
+          if (copy) return copies.put({ ...copy, contentVersion: next.contentVersion }, id)
+        }))
       }
       device.articles = remote.articles
       device.expiresAt = remote.expiresAt
+      return Promise.all(tagged)
     })
     if (!active() || current.outbox.length) return
     await syncProgress(current, replaced)
