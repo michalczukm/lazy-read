@@ -28,6 +28,7 @@ function jpeg(bytes: Uint8Array) {
 const signatures: Record<string, (bytes: Uint8Array) => boolean> = {
   "image/png": bytes => bytes.length > 57 && String.fromCharCode(...bytes.subarray(0, 8)) === "\x89PNG\r\n\x1a\n" &&
     String.fromCharCode(...bytes.subarray(12, 16)) === "IHDR" &&
+    bytes.subarray(16, 20).some(Boolean) && bytes.subarray(20, 24).some(Boolean) &&
     String.fromCharCode(...bytes.subarray(-8, -4)) === "IEND",
   "image/jpeg": jpeg,
   "image/webp": bytes => /^RIFF[\s\S]{4}WEBPVP8[ LX]$/.test(String.fromCharCode(...bytes.subarray(0, 16))) &&

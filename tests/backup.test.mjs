@@ -116,6 +116,7 @@ test('rejects invalid articles, priorities, mismatched images and unexpected fil
     (_, record) => { record.types = [] },
     (_, record) => { record.types[0] = 'image/svg+xml' },
     (_, record, files) => { files['1/0'] = Buffer.from('<svg onload="attack()"></svg>') },
+    (_, record, files) => { files['1/0'] = Buffer.concat([diagram.subarray(0, 16), Buffer.alloc(40), diagram.subarray(-8)]) },
     (_, record, files) => { delete files['1/0'] },
     (_, record, files) => { files['../unsafe'] = diagram },
     (_, record, files) => { files['9.json'] = files['0.json'] },

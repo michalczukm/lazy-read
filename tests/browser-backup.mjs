@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { hash } from 'node:crypto'
+import { unzipSync, zipSync } from 'fflate'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { browser, click, evaluate, save, signIn } from './browser-helpers.mjs'
@@ -93,6 +95,15 @@ try {
   await writeFile(broken, 'not a ZIP')
   await browser('upload', 'input[type=file]', broken)
   await see('Your library is unchanged')
+  assert.doesNotMatch(await browser('get', 'text', 'dialog'), /Replace local library/)
+  const entries = unzipSync(await readFile(cloud))
+  const photo = Object.keys(entries).find(path => path.endsWith('/0'))
+  entries[photo].fill(0, 33, -8)
+  const forged = zipSync(entries, { level: 0 })
+  forged[forged.length - 2] = 64
+  await writeFile(broken, Buffer.concat([forged, Buffer.from(hash('sha256', forged, 'hex'))]))
+  await browser('upload', 'input[type=file]', broken)
+  await browser('wait', '--fn', '/Your library is unchanged|Replace local library/.test(document.body.innerText)')
   assert.doesNotMatch(await browser('get', 'text', 'dialog'), /Replace local library/)
   await browser('upload', 'input[type=file]', cloud)
   await see('Replace local library')
