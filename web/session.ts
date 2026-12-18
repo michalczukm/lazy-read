@@ -41,7 +41,10 @@ export function finishSignOut() {
 
 export async function signIn(password: FormDataEntryValue | null) {
   await finishSignOut()
+  if (isLocal()) return
+  const started = session()
   await api('login', { password })
+  if (started !== session()) return
   localStorage.removeItem('cloudUntil')
   localStorage.setItem('session', crypto.randomUUID())
 }
