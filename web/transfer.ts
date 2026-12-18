@@ -131,11 +131,13 @@ export async function transfer(plan: Preview, choices: Choices, active: () => bo
   check((await api<Priorities>('priorities')).version === priorities.version)
   const current = await savedLibrary()
   check(active() && (current ? matchesSnapshot(current, local) : !local.revision))
-  for (const { id, article, remote, copy, opId, upload } of items) {
+  for (const { id, article, remote, copy, opId, upload, changed } of items) {
     if (!upload) continue
-    const images = await encode(copy)
+    const body = remote && !changed
+      ? { opId, merge: remote, archived: article.archived, paragraph: article.progress.paragraph }
+      : { opId, article, reading: copy?.reading ?? null, images: await encode(copy), replace: remote }
     check(active())
-    const saved = await api<{ id: string }>('import', { opId, article, reading: copy?.reading ?? null, images, replace: remote })
+    const saved = await api<{ id: string }>('import', body)
     check(saved.id === id)
   }
   const archived = new Set(items.filter(item => item.article.archived).map(item => item.id))

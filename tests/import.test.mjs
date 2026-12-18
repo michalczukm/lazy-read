@@ -262,3 +262,29 @@ test('only the owner can preview deleted identities', async t => {
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), [id])
 })
+
+test('merging positions on identical text keeps another device’s offline advance and rejects stale choices', async t => {
+  const owner = await login(await setup(t))
+  const original = illustrated()
+  original.reading.html += '<p>Third</p><p>Fourth</p>'
+  await upload(owner, original)
+  const [merge] = (await owner.library()).articles
+  const body = { opId: crypto.randomUUID(), merge, paragraph: 2, archived: true }
+  await upload(owner, body, merge.id)
+  const [updated] = (await owner.library()).articles
+  assert.equal(updated.archived, true)
+  assert.equal(updated.contentVersion, merge.contentVersion)
+  assert.equal(updated.progress.paragraph, 2)
+  const offline = await owner.post('/api/articles/' + merge.id + '/progress', {
+    base: merge.progress.version, paragraph: 3,
+  })
+  assert.equal((await offline.json()).paragraph, 3)
+  await upload(owner, body, merge.id)
+  const [current] = (await owner.library()).articles
+  assert.equal(current.progress.paragraph, 3)
+  for (const reviewed of [merge, { ...current, contentVersion: 0 }]) {
+    const stale = { ...body, merge: reviewed, opId: crypto.randomUUID(), paragraph: 4, archived: false }
+    assert.equal((await owner.post('/api/import', stale)).status, 409)
+  }
+  assert.deepEqual((await owner.library()).articles, [current])
+})

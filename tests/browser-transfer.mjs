@@ -218,6 +218,7 @@ try {
   const notes = articles.find(a => a.id === cloud.notes.id)
   assert.equal(notes.archived, true)
   assert.equal(notes.progress.paragraph, 1)
+  assert.equal(notes.contentVersion, cloud.notes.contentVersion)
   const copy = await (await owner.get('/api/articles/' + reading.id)).json()
   assert.equal(copy.images.length, 1)
   assert.equal((await owner.get(copy.images[0])).status, 200)
