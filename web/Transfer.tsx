@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Cloud } from 'lucide-react'
 import { api, ApiError, messageFor } from './api'
-import { canSync, isLocal } from './session'
+import { canSync, finishSignOut, isLocal } from './session'
 import { articleName } from './ArticleActions'
 import { disconnect, excerpt, preview, transfer, type Choices, type Preview } from './transfer'
 
@@ -42,7 +42,10 @@ function Connect({ refresh }: Props) {
     setBusy(true)
     try {
       if (!signedIn.current) {
+        await finishSignOut()
+        if (closed.current || !isLocal()) return
         await api('login', { password })
+        localStorage.removeItem('pendingLogout')
         signedIn.current = true
         if (closed.current) return await cancel()
       }
@@ -86,7 +89,7 @@ function Connect({ refresh }: Props) {
                   {article ? <span>
                     {deleted ? 'Keep as new' : value === 'device' ? 'This device' : 'Cloud'} · {article.archived ? 'Archive' : 'Inbox'}
                     <br /><strong>{articleName(article)}</strong>
-                    {changed && <small><br />{excerpt(value === 'device' ? copy : other)}</small>}
+                    {changed && <small><br />{value === 'device' ? excerpt(copy, other) : excerpt(other, copy)}</small>}
                   </span> : <span>Remove from this device too</span>}
                 </label>
               )
@@ -98,9 +101,10 @@ function Connect({ refresh }: Props) {
         <p>Sign in to preview your Cloud library. Nothing uploads until you confirm.</p>
         <label className="lazy-label" htmlFor="transfer-password">Password</label>
         <input required id="transfer-password" className="lazy-field" name="password"
-          type="password" autoComplete="current-password" />
+          type="password" autoComplete="current-password" aria-invalid={!!error}
+          aria-describedby={error ? 'transfer-error' : undefined} onChange={() => setError('')} />
       </>}
-      {error && <p className="lazy-error" role="alert">{error}</p>}
+      {error && <p className="lazy-error" id="transfer-error" role="alert">{error}</p>}
       <button type="submit" className="lazy-button lazy-button--primary"
         disabled={busy || !navigator.onLine || conflicts.some(item => !choices[item.device.id])}>
         {summary ? (busy ? 'Transferring…' : 'Transfer and sync') : (busy ? 'Checking…' : 'Preview transfer')}

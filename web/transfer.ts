@@ -32,6 +32,7 @@ function markup(copy: Copy) {
 
 async function equal(a?: Copy, b?: Copy) {
   if (!a || !b) return a === b
+  if (a.reading.byline !== b.reading.byline || a.reading.language !== b.reading.language) return false
   if (markup(a) !== markup(b) || a.reading.images.length !== b.reading.images.length) return false
   for (const [i, path] of a.reading.images.entries()) {
     const left = new Uint8Array(await a.images[path].arrayBuffer())
@@ -61,12 +62,17 @@ async function availableId(id: string, retired: Set<string>) {
   return id
 }
 
-export function excerpt(copy?: Copy) {
+export function excerpt(copy?: Copy, other?: Copy) {
   if (!copy) return 'Link only'
   const template = document.createElement('template')
   template.innerHTML = copy.reading.html
   const text = template.content.textContent?.trim() ?? ''
-  return text.slice(0, 100) + (text.length > 100 ? '…' : '')
+  const { byline, language } = copy.reading
+  return [
+    byline !== other?.reading.byline && (byline || 'No byline'),
+    language !== other?.reading.language && (language || 'Language unspecified'),
+    text.slice(0, 100) + (text.length > 100 ? '…' : ''),
+  ].filter(Boolean).join(' · ')
 }
 
 export async function preview() {
@@ -156,7 +162,7 @@ export async function transfer(plan: Preview, choices: Choices, active: () => bo
     const copy = await cloudCopy(article, active)
     if (copy) copies[article.id] = copy
     if (item) {
-      check(key(article) === key(item.article) && article.archived === item.article.archived &&
+      check(key(article) === key(item.article) && article.title === item.article.title && article.archived === item.article.archived &&
         article.progress.paragraph === item.article.progress.paragraph && await equal(copy, item.copy))
       expected.delete(article.id)
     }

@@ -115,6 +115,7 @@
 }
 .transfer-choice label {
   display: flex;
+  min-block-size: var(--lazy-control-size);
   gap: 0.5rem;
   padding-block: 0.5rem;
   cursor: pointer;

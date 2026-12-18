@@ -56,6 +56,12 @@ try {
   assert.match(await browser('snapshot', '-i'), /Enable cloud sync/)
   await preview('wrong')
   await see('Incorrect password')
+  assert.equal(await evaluate(`(() => {
+    const field = document.querySelector('input[type=password]')
+    return field.ariaInvalid === 'true' && document.getElementById(field.getAttribute('aria-describedby'))?.innerText.includes('Incorrect password')
+  })()`), true)
+  await browser('find', 'label', 'Password', 'fill', 'edited')
+  assert.doesNotMatch(await browser('get', 'text', 'dialog'), /Incorrect password/)
   await click('Cancel')
   await preview()
   await see('1 to add')
@@ -126,6 +132,8 @@ try {
   await preview()
   await see('Transfer preview')
   assert.match(await browser('get', 'text', 'dialog'), /Deleted in Cloud/)
+  await browser('set', 'viewport', '430', '844')
+  assert.ok(await evaluate('[...document.querySelectorAll("fieldset label")].every(label => label.getBoundingClientRect().height >= 48)'))
   await evaluate(`[...document.querySelectorAll('fieldset')].find(el => el.innerText.includes('Early snow'))
     .querySelector('input[value=device]').click()`)
   await evaluate(`[...document.querySelectorAll('fieldset')].find(el => el.innerText.includes('Seasons in the valley'))
@@ -154,7 +162,10 @@ app = await serve(publisher(url => {
   requests++
   if (url.pathname === '/reading' && !changed) return html(page('Winter', '<p>Snow fell last night in the valley.</p>'))
   if (url.pathname === '/notes') return html(page('Travel notes', '<p>The road winds down the hill.</p>'))
-  if (url.pathname === '/trail') return html(page('Trail', '<p>The longest trail is open.</p>'))
+  if (url.pathname === '/trail') {
+    const trail = page('Trail', '<p>The longest trail is open.</p>')
+    return html(changed ? trail.replace('Jo Smith', 'Anna Nowak').replace('lang="en"', 'lang="pl"') : trail)
+  }
   if (url.pathname === '/cloud') return html(page('Cloud only', '<p>The river is quiet today.</p>'))
   return illustration(url)
 }))
@@ -188,10 +199,13 @@ try {
   await see('Transfer preview')
   assert.match(await browser('get', 'text', 'dialog'), /3 on this device · 4 in Cloud/)
   assert.match(await browser('get', 'text', 'dialog'), /0 to add to Cloud · 3 matches/)
-  assert.equal(await browser('get', 'count', 'dialog fieldset'), '2')
+  assert.equal(await browser('get', 'count', 'dialog fieldset'), '3')
+  const labels = await evaluate(`[...document.querySelectorAll('fieldset label')].filter(el => el.innerText.includes('Trail')).map(el => el.innerText)`)
+  assert.match(labels[0], /Anna Nowak.*pl/s)
+  assert.match(labels[1], /Jo Smith.*en/s)
   assert.equal(await evaluate('document.querySelector("dialog button[type=submit]").disabled'), true)
   async function resolve() {
-    for (const index of [1, 2]) {
+    for (const index of [1, 2, 3]) {
       await browser('focus', `fieldset:nth-of-type(${index}) input[value=device]`)
       await browser('press', 'Space')
     }
@@ -219,6 +233,9 @@ try {
   assert.equal(notes.archived, true)
   assert.equal(notes.progress.paragraph, 1)
   assert.equal(notes.contentVersion, cloud.notes.contentVersion)
+  const trail = await (await owner.get('/api/articles/' + cloud.trail.id)).json()
+  assert.equal(trail.byline, 'Anna Nowak')
+  assert.equal(trail.language, 'pl')
   const copy = await (await owner.get('/api/articles/' + reading.id)).json()
   assert.equal(copy.images.length, 1)
   assert.equal((await owner.get(copy.images[0])).status, 200)
