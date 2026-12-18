@@ -1,11 +1,11 @@
 # lazy-read
 
-lazy-read lets one reader collect public web articles and switch between a quiet reading experience and the publisher's page.
+lazy-read lets one reader collect public web articles and pasted text for reading on their devices.
 
 ## Language
 
 **Article**:
-A piece of writing published on the web.
+A piece of writing saved from a public web page or pasted as plain text.
 _Avoid_: Post, story
 
 **Library**:
@@ -45,11 +45,11 @@ The reader's place in an **Article**, independent of its priority or presence in
 The estimated minutes needed to finish an **Article** from the reader's current paragraph. For a new **Article** this equals the full reading time.
 
 **Original**:
-The publisher's web page for an **Article**.
+The publisher's web page for a linked **Article**. Pasted text has no **Original**.
 _Avoid_: Source view
 
 **Reader view**:
-A presentation of an **Article** focused on its content, without the navigation and promotions of the **Original**.
+A presentation of the saved text and illustrations of an **Article**.
 _Avoid_: Zen mode, focus mode, read mode
 
 **Fuzzy search**:

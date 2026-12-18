@@ -1,19 +1,19 @@
 # Keeping a library on an iPhone
 
-Research for the Local and Cloud interview, checked on 2026-12-17 against commit `68f76ca`. These findings describe the current app and the choices under discussion.
+Historical research from 2026-12-17 at commit `68f76ca`, before implementation of Local and Cloud modes. See the [reader guide](../reader.md) for current behavior. Cloud session expiry now pauses sync and leaves the device library available.
 
-## What survives today
+## Behavior before Local mode
 
-| Reader action | Current behavior | Implication for Local |
+| Reader action | Observed behavior | Implication for Local |
 | --- | --- | --- |
-| Start the app | [Library loading](../../web/useLibrary.ts) checks a server session. [The service worker](../../web/service-worker.js) caches the app shell. | The first choice needs to precede a library request. A cached app shell alone contains no articles. |
-| Archive an article | [Offline reconciliation](../../web/offline.ts) keeps both collections' titles and removes the archived text and images from the device. | An archived article must keep its only copy. |
-| Sign out or expire | [Session cleanup](../../web/useLibrary.ts) clears downloaded articles. [Position sync](../../web/progress.ts) removes progress for IDs outside the server's library. | A sign-in attempt, timeout, or sign-out in another tab must never erase the local collection. Existing private cloud copies must remain protected. |
-| Save from Share | [The Shortcut](../shortcut.md) posts to the cloud using a separate key. [MCP tools](../../server/mcp.ts) operate on that same cloud library. | Neither integration can reach an isolated on-device collection. Changing the mode in one browser cannot recall credentials already issued elsewhere. |
+| Start the app | The app checked a server session. The service worker cached the app shell. | The first choice needs to precede a library request. A cached app shell alone contains no articles. |
+| Archive an article | The device kept both collections' titles and removed archived text and images. | An archived article must keep its only copy. |
+| Sign out or expire | The app cleared downloaded articles and removed progress for IDs outside the server's library. | A sign-in attempt, timeout, or sign-out in another tab must never erase the local collection. Existing private cloud copies must remain protected. |
+| Save from Share | [The Shortcut](../shortcut.md) posted to Cloud using a separate key. [MCP tools](../mcp.md) operated on that same library. | Neither integration can reach an isolated on-device collection. Changing the mode in one browser cannot recall credentials already issued elsewhere. |
 
 ## A saved link and a readable copy
 
-On the four public pages in the [parser comparison](extraction.md) I checked the response to a GET with an unrelated Origin header. All four returned HTTP 200 without an Access-Control-Allow-Origin header. A PWA cannot rely on being able to read an arbitrary publisher's HTML. The current [content security policy](../../web/public/_headers) also limits requests to the app's origin. Relaxing that setting would still leave [opaque responses](https://fetch.spec.whatwg.org/#concept-filtered-response-opaque) unreadable to the parser.
+On the four public pages in the [parser comparison](extraction.md) I checked the response to a GET with an unrelated Origin header. All four returned HTTP 200 without an Access-Control-Allow-Origin header. A PWA cannot rely on being able to read an arbitrary publisher's HTML. The content security policy at the time also limited requests to the app's origin. Relaxing that setting would still leave [opaque responses](https://fetch.spec.whatwg.org/#concept-filtered-response-opaque) unreadable to the parser.
 
 - **On-device import.** An iOS Shortcut can [retrieve a public URL](https://support.apple.com/guide/shortcuts/request-your-first-api-apd58d46713f/ios) or [read the open page in Safari](https://support.apple.com/guide/shortcuts/intro-to-the-run-javascript-on-webpage-action-apd218e2187d/ios) with permission. The installed reader can accept pasted text or a file picked by the owner. A portable copy with illustrations needs the image bytes. Imported markup requires the same care as remote HTML.
 - **Assisted import.** If the reader explicitly permits it, an online service can retrieve the page and return the result without creating a cloud library entry. The service would still receive the URL and process the article. Its network, abuse prevention and logging rules would need review.
@@ -22,7 +22,7 @@ On the four public pages in the [parser comparison](extraction.md) I checked the
 
 ## Sharing into Local mode
 
-These are options for the first release of Local mode. The existing [Cloud Shortcut](../shortcut.md) saves directly to the owner's hosted library and continues to do so even after this phone stops syncing.
+The reader uses [option A](../adr/0013-local-share.md). The existing [Cloud Shortcut](../shortcut.md) saves directly to the owner's hosted library and continues to do so even after this phone stops syncing.
 
 | Option | In the source app | In the installed reader | Main trade-off |
 | --- | --- | --- | --- |
@@ -37,7 +37,7 @@ Apple documents [Save File and Open URLs](https://support.apple.com/guide/shortc
 
 ## Worker experiment
 
-I ran a separate test page and a publisher fixture on different loopback ports in Chromium 150 using agent-browser. The test page permitted cross-origin connections to isolate the browser's CORS rules from the app's current policy. Each request omitted credentials and the referrer. The publisher received all nine fixture requests and replied HTTP 200 to each.
+I ran a separate test page and a publisher fixture on different loopback ports in Chromium 150 using agent-browser. The test page permitted cross-origin connections to isolate the browser's CORS rules from the app's policy at the time. Each request omitted credentials and the referrer. The publisher received all nine fixture requests and replied HTTP 200 to each.
 
 | What the app attempted | Page | Dedicated Web Worker | Service Worker |
 | --- | --- | --- | --- |
@@ -55,6 +55,6 @@ A dedicated worker can perform extraction without occupying the interface thread
 
 [IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API) can store article text and image blobs. The [Home Screen exception to ITP](https://webkit.org/tracking-prevention/#home-screen-web-application-domain-exempt-from-itp) does not guarantee permanent retention. [WebKit](https://webkit.org/blog/14403/updates-to-storage-policy/) can reclaim storage, restrict capacity or decline a persistence request. An export that the reader saves to [Files](https://support.apple.com/en-us/102570) could protect against browser data removal. A backup on the same phone still shares the risk of losing the device.
 
-The current [cloud save operation](../../server/articles.ts) assigns new IDs, puts new items first, restores archived duplicates and retrieves fresh content. Replaying a list of URLs could reverse its order, expose archived items to MCP and lose the version of the text that a paragraph position refers to. A transfer needs to preserve the saved version, archive status, media, order and progress and tolerate interruption without losing the source.
+The Cloud save operation assigned new IDs, put new items first, restored archived duplicates and retrieved fresh content. Replaying a list of URLs could reverse its order, expose archived items to MCP and lose the version of the text that a paragraph position refers to. A transfer needs to preserve the saved version, archive status, media, order and progress and tolerate interruption without losing the source.
 
 These are documentation and HTTP checks. A physical iPhone test is still needed for a Shortcut handoff, cold offline launch, a large export and restoration into a fresh installation.
