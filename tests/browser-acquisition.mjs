@@ -48,6 +48,7 @@ try {
   assert.match(await browser('get', 'text', 'main'), /server.*once/is)
   await browser('click', 'input[type=checkbox]')
   await click('Local')
+  await browser('wait', 'input[type=url]:enabled')
   await save('https://publisher.test/reading')
   await see('Available offline')
   assert.deepEqual(direct.map(r => r.path).sort(), ['/missing.png', '/reading', '/valley.png'])
