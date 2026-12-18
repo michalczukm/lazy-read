@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { maxImageBytes, maxTotalBytes, validImage } from "../content/images";
-import { maxReadingBytes } from "../content/text";
+import { hasArticleText, maxReadingBytes } from "../content/text";
 import { sanitizeCopy } from "../content/markup";
 import { articleSchema, imagePathSchema, readingSchema } from "../content/portable";
 import { attemptLifetime, queueImageCleanup, visibleStatus } from "./articles";
@@ -27,7 +27,7 @@ function prepare({ article, reading, images }: z.infer<typeof transfer>) {
   const media = [];
   let remaining = maxTotalBytes;
   reading.html = sanitizeCopy(reading.html, reading.images, article.url);
-  if (!reading.html.replace(/<[^>]+>/g, "").trim()) return;
+  if (!hasArticleText(reading.html)) return;
   for (const path of reading.images) {
     if (!images[path] || !reading.html.includes(`<img src="${path}"`)) return;
     const { type, data } = images[path];

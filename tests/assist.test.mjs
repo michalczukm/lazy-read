@@ -69,3 +69,18 @@ test('assistance bounds the Reader copy even when escaping expands a small page'
   const response = await app.request('/api/assist', jsonPost({ url }))
   assert.equal(response.status, 422)
 })
+
+test('assistance reserves room for each repeated illustration when Cloud assigns private paths', async t => {
+  const text = '<p>' + 'Long walk. '.repeat(100) + 'x'.repeat(1_498_530) + '</p>'
+  const maps = '<img src="/valley.png" alt="Map">'.repeat(3)
+  const app = await setup(t, publisher(source => source.pathname === '/reading' ? html(page('Map', text + maps)) : illustration(source)))
+  const response = await app.request('/api/assist', jsonPost({ url }))
+  assert.equal(response.status, 422)
+})
+
+test('assistance requires text that will survive restore and transfer', async t => {
+  const pageWithOnlySvg = page('Map', '<p><svg><text>A map is here</text></svg></p>')
+  const app = await setup(t, publisher(() => html(pageWithOnlySvg)))
+  const response = await app.request('/api/assist', jsonPost({ url }))
+  assert.equal(response.status, 422)
+})

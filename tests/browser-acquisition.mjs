@@ -12,10 +12,15 @@ const pem = execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt'
 const key = new X509Certificate(pem).publicKey.export({ type: 'spki', format: 'der' })
 const gallery = illustrated.replaceAll('Seasons in the valley', 'Two seasons')
   .replace('/missing.png', '/blocked.png')
+const pages = new Map([
+  ['/gallery', gallery],
+  ['/long', page('Long gallery', '<p>' + 'x'.repeat(1_498_500) + '</p>' +
+    '<img src="/valley.png" alt="Map"><img src="/blocked.png" alt="Bay">'.repeat(10))],
+])
 const direct = []
 const site = createServer({ key: pem, cert: pem }, async (request, response) => {
   direct.push({ path: request.url, headers: request.headers })
-  const fixture = request.url === '/gallery' ? html(gallery) : illustration({ pathname: request.url })
+  const fixture = pages.has(request.url) ? html(pages.get(request.url)) : illustration({ pathname: request.url })
   if (!['/denied', '/blocked.png'].includes(request.url)) response.setHeader('Access-Control-Allow-Origin', '*')
   response.writeHead(fixture.status, Object.fromEntries(fixture.headers))
   response.end(Buffer.from(await fixture.arrayBuffer()))
@@ -26,7 +31,7 @@ const assisted = []
 const app = await serve(publisher(url => {
   assisted.push(url.pathname)
   if (url.pathname === '/denied') return html(page('The lighthouse', '<p>High towers near the water.</p>'))
-  if (url.pathname === '/gallery') return html(gallery)
+  if (pages.has(url.pathname)) return html(pages.get(url.pathname))
   if (url.pathname === '/blocked.png') return illustration({ pathname: '/valley.png' })
   return new Response(null, { status: 404 })
 }))
@@ -96,6 +101,13 @@ try {
   await click('Two seasons')
   await browser('wait', '--fn', 'document.querySelectorAll("article img").length === 2')
   await browser('wait', '--fn', '[...document.querySelectorAll("article img")].every(img => img.naturalWidth > 0)')
+  await click('Back')
+  await save('https://publisher.test/long')
+  await see('Long gallery')
+  await click('Settings')
+  await click('Export backup')
+  await browser('wait', '--fn', '/Links without text|Could not export/.test(document.body.innerText)')
+  assert.match(await browser('get', 'text', 'dialog'), /Links without text/)
   console.log('On-device imports, offline illustrations, opt-out and assisted retry passed.')
 } finally {
   await browser('close').catch(() => {})
