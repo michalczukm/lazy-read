@@ -39,19 +39,36 @@ export async function savedLibrary() {
 
 type Copies = IDBPObjectStore<Device, ['library', 'copies'], 'copies', 'readwrite'>
 
-export async function updateLibrary(change: (library: DeviceLibrary, copies: Copies) => void | Promise<unknown>) {
+export async function updateLibrary(
+  change: (library: DeviceLibrary, copies: Copies) => void | Promise<unknown>, nextSession?: string,
+) {
   const opened = session()
   const tx = (await storage).transaction(['library', 'copies'], 'readwrite')
   const store = tx.objectStore('library')
   const current = normalize(await store.get('owner'))
   if (locked() || opened !== session()) throw new DOMException('Session changed.', 'AbortError')
+  let undo: (() => void) | undefined
   try {
     const writes = change(current, tx.objectStore('copies'))
     current.revision = (current.revision ?? 0) + 1
-    await Promise.all([writes, store.put(current, 'owner'), tx.done])
+    await Promise.all([writes, store.put(current, 'owner')])
+    if (nextSession) {
+      if (!opened || opened !== session()) throw new DOMException('Session changed.', 'AbortError')
+      const until = localStorage.getItem('cloudUntil')
+      undo = () => {
+        if (session() === nextSession) localStorage.setItem('session', opened)
+        if (until === null) localStorage.removeItem('cloudUntil')
+        else localStorage.setItem('cloudUntil', until)
+      }
+      if (current.expiresAt) localStorage.setItem('cloudUntil', String(current.expiresAt))
+      else localStorage.removeItem('cloudUntil')
+      localStorage.setItem('session', nextSession)
+    }
+    await tx.done
   } catch (error) {
     try { tx.abort() } catch {}
     await tx.done.catch(() => {})
+    undo?.()
     throw error
   }
   return current
@@ -94,7 +111,7 @@ export async function replaceLibrary(
       copies.clear(),
       ...Object.entries(data.copies).map(([id, copy]) => copies.put(copy, id)),
     ])
-  })
+  }, expiresAt ? crypto.randomUUID() : undefined)
   forgetPositions()
 }
 

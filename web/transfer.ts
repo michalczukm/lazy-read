@@ -7,7 +7,7 @@ import {
 } from './offline'
 import { pending, syncCloud } from './library'
 import { pendingProgress, forgetPositions } from './progress'
-import { canSync, chooseLocal, isLocal, session } from './session'
+import { canSync, isLocal, session } from './session'
 import { shellReady } from './register'
 
 type Priorities = { ids: string[], version: number }
@@ -166,8 +166,6 @@ export async function transfer(plan: Preview, choices: Choices, active: () => bo
   await replaceLibrary({ articles, copies }, expiresAt, device => {
     check(active() && !device.outbox.length && matchesSnapshot(device, local))
   })
-  localStorage.setItem('cloudUntil', String(expiresAt))
-  localStorage.setItem('session', crypto.randomUUID())
 }
 
 export async function disconnect() {
@@ -190,9 +188,7 @@ export async function disconnect() {
       if (started !== session() || device.outbox.length || pendingProgress() || !matchesSnapshot(device, local)) throw changed
       device.articles = local.articles
       device.expiresAt = 0
-    })
-    chooseLocal()
-    localStorage.removeItem('cloudUntil')
+    }, 'local')
     forgetPositions()
   })
 }
