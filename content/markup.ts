@@ -1,6 +1,7 @@
 import { parseHTML } from "linkedom";
 import { publicUrl } from "../server/url";
 import { maxImages } from "./images";
+import { escapeText } from "./text";
 
 type MarkupNode = {
   nodeType: number
@@ -19,8 +20,8 @@ const skip = new Set([
   "script", "style", "svg", "math", "iframe", "object", "form", "nav", "aside", "template",
 ]);
 
-function escape(text: string) {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+function escapeAttribute(text: string) {
+  return escapeText(text).replaceAll('"', "&quot;");
 }
 
 export function sanitizeCopy(html: string, images: string[], base: string) {
@@ -35,12 +36,12 @@ export function sanitize(body: MarkupNode, base: string, images?: string[]) {
   }
 
   function render(node: MarkupNode): string {
-    if (node.nodeType === 3) return escape(node.textContent || "");
+    if (node.nodeType === 3) return escapeText(node.textContent || "");
     const tag = node.localName;
     if (node.nodeType !== 1 || !tag || !node.getAttribute || skip.has(tag)) return "";
     if (tag === "br" || tag === "hr") return `<${tag}>`;
     if (tag === "img") {
-      const alt = escape(node.getAttribute("alt") || "");
+      const alt = escapeAttribute(node.getAttribute("alt") || "");
       const raw = node.getAttribute("src") || "";
       if (images) {
         const path = /^\/(?:local-media|api\/media\/[a-f0-9-]+\/\d+)\/\d+$/;
@@ -60,11 +61,11 @@ export function sanitize(body: MarkupNode, base: string, images?: string[]) {
     const content = children.map(render).join("");
     if (tag === "table") {
       const label = children.find(child => child.localName === "caption")?.textContent?.trim() || "Table";
-      return `<div role="region" aria-label="${escape(label)}" tabindex="0"><table>${content}</table></div>`;
+      return `<div role="region" aria-label="${escapeAttribute(label)}" tabindex="0"><table>${content}</table></div>`;
     }
     if (tag === "a") {
       const url = resolve(node.getAttribute("href"));
-      if (url) return `<a href="${escape(url.href)}" target="_blank" rel="noopener noreferrer">${content}</a>`;
+      if (url) return `<a href="${escapeAttribute(url.href)}" target="_blank" rel="noopener noreferrer">${content}</a>`;
     }
     return tags.has(tag) ? `<${tag}>${content}</${tag}>` : content;
   }

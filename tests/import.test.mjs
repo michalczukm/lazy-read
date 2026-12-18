@@ -22,6 +22,19 @@ async function upload(owner, body, id = body.article.id) {
   assert.deepEqual(await response.json(), { ok: true, id })
 }
 
+test('a URL must still fit after encoding for capture, sync, assistance and transfer', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const url = 'https://publisher.test/' + 'ą'.repeat(1_700)
+  const { opId, article: { id, createdAt } } = item()
+  const save = { action: 'save', opId, id, url, createdAt }
+  assert.equal((await owner.post('/api/sync', save)).status, 400)
+  assert.equal((await owner.post('/api/articles', { url })).status, 400)
+  assert.equal((await app.request('/api/assist', jsonPost({ url }))).status, 400)
+  assert.equal((await owner.post('/api/import', item(url))).status, 400)
+  assert.deepEqual((await owner.library()).articles, [])
+})
+
 test('the owner can transfer archived text and pasted notes without a publisher URL', async t => {
   const app = await setup(t)
   const phone = await login(app)
