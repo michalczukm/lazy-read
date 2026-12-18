@@ -1,7 +1,7 @@
 import { openDB, type DBSchema, type IDBPObjectStore } from 'idb'
 import type { Article, Library, Progress, Reading } from '../shared'
 import type { Change } from './library'
-import { canSync, locked, session } from './session'
+import { canSync, isLocal, locked, session } from './session'
 import { forgetPositions, localProgress, pendingProgress } from './progress'
 import { api, ApiError, request } from './api'
 
@@ -103,7 +103,7 @@ export async function forgetLibrary() {
   const tx = (await storage).transaction(['library', 'copies'], 'readwrite')
   const library = tx.objectStore('library')
   const current = normalize(await library.get('owner'))
-  if (started !== session() || locked() || current.outbox.length || pendingProgress()) return false
+  if (started !== session() || locked() || isLocal() || current.outbox.length || pendingProgress()) return false
   await Promise.all([library.clear(), tx.objectStore('copies').clear(), tx.done])
   return true
 }

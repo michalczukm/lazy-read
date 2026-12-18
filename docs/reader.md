@@ -1,26 +1,55 @@
 # Using lazy-read
 
-On iPhone, add the site to your Home Screen, then open it from the icon before starting a library. Safari and the installed reader have separate storage.
+On iPhone, add the site to your Home Screen and start from that icon. Safari and the installed reader have separate storage.
 
 ## Choose a library
 
-- **Local** keeps the library in this installation. No account is needed. It has no MCP connection or authenticated share destination. Keep a backup before clearing site data, reinstalling or changing phones.
-- **Cloud** keeps a working copy on this device and syncs it to the private library when connected. Changes made while disconnected take effect here immediately. Other devices, the Shortcut and MCP see the synchronized cloud version.
+- **Local** keeps your library in this installation without an account.
+- **Cloud** syncs the owner's private library across devices. The save-only [iPhone Shortcut](shortcut.md) and authorized [MCP clients](mcp.md) work only with Cloud.
 
-If a 30-day session expires, the device keeps working and synchronization pauses. Use **Sign in again** to resume. Only use Cloud on a trusted device. **Sign out** removes its cloud copy. The app asks you to sync pending edits before signing out.
+Both modes save changes on this device first. Read downloaded articles, paste text, search and organize offline. Open the app online to finish downloads and sync Cloud changes.
 
 ## Save articles
 
-In Safari or another app choose **Share → Copy**, open lazy-read from the Home Screen, then tap **Paste & Save**. iOS may ask you to confirm the paste. You can also paste into the URL field or switch to **Plain text**. The first line supplies the title. A pasted text has no publisher page.
+Choose **Share → Copy** in Safari or another app, then **Paste & Save** in Inbox. iOS may ask you to allow the paste. To paste manually, use **Article URL** or **Plain text**, then **Save**. Pasted text uses its first line as the title and has no publisher page.
 
-Saving a URL offline keeps the link. Its content can be prepared after reconnecting. In Local mode, the phone tries to read the public HTTPS page directly. If a publisher blocks access or a download fails, the optional server helper sees the address and retrieves a copy without creating a cloud library entry. Disable assistance if you want to keep those URLs away from the helper. Pasted text is never sent to the helper.
+Only public HTTPS links can be fetched. Links saved offline download when you reconnect. If you see **Reader unavailable**, try **Retry** or paste the text.
 
-The separate [iOS Shortcut](shortcut.md) saves into Cloud even if the device has stopped syncing. Its key is independent of browser login.
+In Local, the device tries the publisher first. If a page or image is blocked, **Assisted import for Local** sends the full article URL to the server for a one-time fetch. The server keeps no copy of the URL, text or images. Assistance is on by default. Uncheck it at setup or in **Settings** to prevent those requests. The helper never receives pasted text.
 
 ## Pick a read
 
-**Inbox** holds every active article once. New items go into **Recently saved**. Drag an article by its handle into **Up next** to choose a priority. Drag again to reorder, or return it to recent saves. The actions menu also offers keyboard-accessible controls. A new save leaves your priorities in place.
+New articles enter **Recently saved**. Drag a handle into **Up next** to set a priority. Drag again to reorder or move the article back. The **…** menu offers the same actions by keyboard. Each article appears once in Inbox. Saving a link again keeps its place or restores it from Archive.
 
-Each row shows the source, estimated reading time and age in calendar days. The availability icon distinguishes a downloaded copy, text only and content that still needs a connection. Both Inbox and Archive can be read offline once downloaded. Search looks for titles across both collections and tolerates missing Polish accents and small typos.
+Rows show source, estimated reading time and age. Check for **Available offline** in Inbox and Archive. **Text only** means images are missing. **Online only** needs a connection. Search covers both collections and tolerates typos and omitted Polish accents in titles.
 
-Scroll to hide the toolbar and tap the article to bring it back. Use **Aa** to adjust text and line spacing. **Original** opens the live publisher page when online. Returning to Reader keeps your place. Archiving is a deliberate action, independent of reading progress.
+Scroll to hide the toolbar and tap to reveal it. Use **Aa** for text size and spacing. **Original** opens the live page online. Returning to Reader keeps your place. Archiving preserves progress.
+
+## Back up and restore
+
+iOS can reclaim storage. Clearing site data, reinstalling or losing your phone can erase a Local library and unsynced changes.
+
+1. In either mode, choose **Settings → Library backup → Export backup**. Save the **unencrypted ZIP** in Files and keep a private copy off the phone. Anyone with the file can read it.
+2. In Local only, choose **Settings → Library backup → Restore backup**. Select the original ZIP and check the Inbox and Archive counts.
+3. Choose **Restore local library** for an empty library. **Replace local library** permanently replaces existing articles. Export them first or choose **Cancel**. Restoring leaves Cloud untouched.
+
+The ZIP includes links, saved text, images, Up next order and progress. It excludes credentials. Unavailable or pending links need **Retry** after restore. Missing downloads for a ready article block export. In Cloud, try **Settings → Sync now**.
+
+Each ZIP can hold up to 256 MiB, 10,000 articles and 20,000 files including the manifest (up to 8 MiB), article files and images. Each Reader copy allows 1.5 MB of formatted text and metadata plus up to eight images (1.5 MB each, 6 MB combined). Large backups need free memory and storage.
+
+## Move a Local library to Cloud
+
+1. While online, choose **Settings → Enable cloud sync**, enter the owner password and tap **Preview transfer**. Check additions and matches. You can **Cancel** before anything uploads.
+2. Choose **This device** or **Cloud** if the copies differ or only one is archived. For Cloud deletions, choose **Keep as new** or **Remove from this device too**.
+3. Tap **Transfer and sync** to merge the whole library. Your Up next order comes first, then remaining Cloud priorities. Reading positions are compared only for identical copies.
+
+If interrupted, the device stays Local. Cloud may already contain some uploads. Preview again before retrying.
+
+## Leave Cloud
+
+Use Cloud only on a trusted device. After 30 days, sync pauses while reading and editing continue. Tap **Sign in again** to resume.
+
+- **Settings → Stop syncing on this device → Keep local copy** syncs and checks downloads before switching to Local. Stay online. If downloads are incomplete, check your connection and free space, then try again.
+- **Sign out** removes this device's Cloud copy. Sync pending edits first.
+
+Both actions leave the Cloud library, Shortcut key and MCP connections active. The Shortcut continues saving to Cloud.

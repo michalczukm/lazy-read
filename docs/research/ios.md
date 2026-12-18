@@ -1,6 +1,6 @@
 # Saving an article from an iPhone
 
-Research checked on 2026-12-16. The key distinction is where the save action appears after tapping Share.
+Research checked on 2026-12-16. The key distinction is where the save action appears after tapping Share. For the current Local and Cloud workflows, see the [reader guide](../reader.md).
 
 | Option | What the reader sees | What installation involves |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Research checked on 2026-12-16. The key distinction is where the save action app
 
 1. Try sharing from Safari and another app that shares a URL as text. Confirm one save, a visible result and a return to the source app. Check the behavior with a repeated link, revoked access and no network.
 2. For direct saves, give the Shortcut a revocable credential scoped to saving links. Keep it out of shared templates and URLs. Confirm the save only after the server has stored the link. Treat article extraction as a separate outcome.
-3. If providing offline reading on the web, test a cold launch in airplane mode after an online sync. [WebKit can evict locally stored data](https://webkit.org/blog/14403/updates-to-storage-policy/). Show which articles are available on the current device and keep a recoverable copy on Cloudflare.
+3. Test a cold launch in airplane mode after downloading articles. [WebKit can evict locally stored data](https://webkit.org/blog/14403/updates-to-storage-policy/). Check which articles are available on the current device and keep a recoverable copy in a backup or in Cloud.
 
 These are documentation findings and proposed checks. Physical iPhone verification is pending.
 
