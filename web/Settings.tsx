@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Copy, KeyRound, Plug, Settings as Gear, Share, X } from 'lucide-react'
 import { Assistance } from './Assistance'
+import { Backup } from './Backup'
 import { api, messageFor } from './api'
 import { canSync, isLocal } from './session'
 import { Transfer } from './Transfer'
@@ -91,6 +92,7 @@ function SettingsDialog({ close, refresh }: SettingsProps & { close: () => void 
         : <button className="lazy-button" onClick={refresh} disabled={!canSync()}>Sync now</button>}
       {isLocal() && <Assistance />}
       <Transfer refresh={refresh} />
+      <Backup refresh={refresh} />
       {canSync() && <Integrations />}
     </dialog>
   )
