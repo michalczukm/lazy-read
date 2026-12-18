@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate, signIn } from './browser-helpers.mjs'
+import { browser, click, evaluate, signIn, see } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
@@ -7,7 +7,6 @@ import { html, page, prepared, publisher } from './publisher.mjs'
 const paragraphs = Array.from({ length: 60 }, (_, i) =>
   `<p>Chapter ${i + 1}. A sunny morning arrived and a small fox walked away.</p>`).join('')
 const app = await serve(publisher(() => html(page('The ridge', paragraphs))))
-const see = text => browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
 const top = n => `document.querySelectorAll(".prose p")[${n - 1}].getBoundingClientRect().top`
 
 async function resumeAt(n) {

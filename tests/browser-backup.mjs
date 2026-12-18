@@ -4,7 +4,7 @@ import { unzipSync, zipSync } from 'fflate'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { browser, click, evaluate, save, signIn } from './browser-helpers.mjs'
+import { browser, click, evaluate, save, signIn, saveText, see } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 import { illustration, publisher } from './publisher.mjs'
 
@@ -12,14 +12,6 @@ const source = await serve(publisher(illustration))
 const app = await serve()
 const folder = await mkdtemp(join(tmpdir(), 'lazy-read-'))
 const backup = join(folder, 'library.zip')
-const see = text => browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
-
-async function saveText(title) {
-  await click('Plain text')
-  await browser('find', 'label', 'Article text', 'fill', title)
-  await click('Save')
-  await see(title.split('\n')[0])
-}
 
 async function checkWidth() {
   assert.ok(await evaluate('document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth'))

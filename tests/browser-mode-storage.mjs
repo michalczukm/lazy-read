@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate } from './browser-helpers.mjs'
+import { browser, click, evaluate, saveText, see } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
 
 const app = await serve(publisher(() => html(page('Cloud only', '<p>A misty morning in the valley.</p>'))))
-const see = text => browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
 
 async function failWrite(key) {
   await evaluate(`(() => {
@@ -35,10 +34,7 @@ try {
   await browser('wait', '[aria-label=Local]')
   await click('Local')
   await browser('wait', 'input[type=url]')
-  await click('Plain text')
-  await browser('find', 'label', 'Article text', 'fill', 'Device notes')
-  await click('Save')
-  await see('Device notes')
+  await saveText('Device notes')
   for (const key of ['cloudUntil', 'session']) {
     await preview()
     await failWrite(key)

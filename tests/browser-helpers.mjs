@@ -33,3 +33,15 @@ export async function save(url) {
   await browser('find', 'label', 'Article URL', 'fill', url)
   await browser('press', 'Enter')
 }
+
+export function see(text) {
+  return browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
+}
+
+export async function saveText(text) {
+  await click('Plain text')
+  await browser('find', 'label', 'Article text', 'fill', text)
+  await click('Save')
+  await browser('wait', 'input[type=url]')
+  await see(text.split('\n')[0])
+}

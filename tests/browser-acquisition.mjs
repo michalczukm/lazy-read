@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { hash, X509Certificate } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:https'
-import { browser, click, evaluate, save } from './browser-helpers.mjs'
+import { browser, click, evaluate, save, see } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 import { html, illustrated, illustration, page, publisher } from './publisher.mjs'
 
@@ -36,7 +36,6 @@ const app = await serve(publisher(url => {
   if (['/blocked.png', '/forbidden.png'].includes(url.pathname)) return illustration({ pathname: '/valley.png' })
   return new Response(null, { status: 404 })
 }))
-const see = text => browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
 try {
   const flags = [`--host-resolver-rules=MAP publisher.test 127.0.0.1:${site.address().port}`,
     '--ignore-certificate-errors-spki-list=' + hash('sha256', key, 'base64')]

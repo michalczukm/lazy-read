@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate, signIn, save } from './browser-helpers.mjs'
+import { browser, click, evaluate, signIn, save, see } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 import { login } from './client.mjs'
 import { html, illustration, publisher, technical } from './publisher.mjs'
 
 const app = await serve(publisher(url => url.pathname === '/remove' ? html(technical) : illustration(url)))
-const see = text => browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
 
 async function respondOnce(path, response) {
   await evaluate(`(() => {

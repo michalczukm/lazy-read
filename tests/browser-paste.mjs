@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate } from './browser-helpers.mjs'
+import { browser, click, evaluate, saveText, see } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 
 const app = await serve()
-const see = text => browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
 try {
   await browser('open', app.url)
   await browser('set', 'viewport', '320', '720')
@@ -24,9 +23,7 @@ try {
   await click('Paste & Save')
   await see('paste manually')
   assert.equal(await evaluate('window.reads'), 1)
-  await click('Plain text')
-  await browser('find', 'label', 'Article text', 'fill', 'Early snow\n\nRead <b>this</b> before winter.')
-  await click('Save')
+  await saveText('Early snow\n\nRead <b>this</b> before winter.')
   await see('Available offline')
   assert.match(await browser('get', 'text', 'main li'), /1 min read · Today/)
   assert.equal(await browser('get', 'count', '[title="Available offline"] svg'), '1')
