@@ -17,15 +17,10 @@ const open = async () => {
 }
 try {
   const owner = await login(app)
-  for (const name of ['long', 1, 2, 3, 4, 5, 6, 7]) {
-    if (name !== 'long') {
-      await app.seedLegacy('https://publisher.test/' + name, 'Timetable /' + name)
-      continue
-    }
-    const url = 'https://publisher.test/' + name
-    await owner.post('/api/articles', { url })
-    await prepared(owner, url)
-  }
+  const url = 'https://publisher.test/long'
+  await owner.post('/api/articles', { url })
+  await prepared(owner, url)
+  for (let i = 1; i <= 7; i++) await app.seedLegacy('https://publisher.test/' + i, 'Timetable /' + i)
   await browser('open', app.url)
   await browser('set', 'viewport', '320', '640')
   await signIn(app.password)

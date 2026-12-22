@@ -1,6 +1,6 @@
 # lazy-read
 
-An iPhone-first reader for public articles and pasted text. Start with **Local** to keep a library on this device without signing in. Choose **Cloud** to sync across devices and use the [iPhone Shortcut](docs/shortcut.md) and [MCP clients](docs/mcp.md) such as Codex CLI or [ChatGPT](docs/chatgpt.md).
+An iPhone-first reader for public articles and pasted text. Start with **Local** to keep a library on this device without signing in. Choose **Cloud** to sync links, pasted text, priorities and reading progress. Each device downloads web articles and illustrations for offline reading. Cloud also supports the [iPhone Shortcut](docs/shortcut.md) and [MCP clients](docs/mcp.md) such as Codex CLI or [ChatGPT](docs/chatgpt.md).
 
 [Reader guide](docs/reader.md) · [Local storage and import research](docs/research/local-first.md)
 
@@ -23,7 +23,7 @@ Keep device clocks synchronized. Cloud sync pauses 30 days after sign-in until t
 
 ## Cloudflare configuration
 
-[cloudflare.config.ts](cloudflare.config.ts) routes `/api/*`, `/mcp`, `/oauth/*` and `/.well-known/*` to the Worker. It uses D1 (`DB`) for the library, a private R2 bucket (`MEDIA`) for illustrations, Workers KV (`OAUTH_KV`) for OAuth and a rate limiter (`LIMITER`). The development database ID is a local placeholder.
+[cloudflare.config.ts](cloudflare.config.ts) routes `/api/*`, `/mcp`, `/oauth/*` and `/.well-known/*` to the Worker. It uses D1 (`DB`) for the library, a private R2 bucket (`MEDIA`) for previously stored illustrations, Workers KV (`OAUTH_KV`) for OAuth and a rate limiter (`LIMITER`). The development database ID is a local placeholder.
 
 Follow the [deployment guide](docs/deployment.md) to set up a hosted environment with its own bindings, D1 migrations and an `OWNER_PASSWORD` Worker secret. Keep passwords and Shortcut keys out of source control, browser assets, logs and shared Shortcuts. Local commands below do not provision resources or deploy.
 

@@ -70,13 +70,19 @@ Push to `main` or select **Run workflow** on the [CI page](https://github.com/mi
 
 Inspect migrations before merging. If a release fails, fix the cause and rerun the latest `main` workflow. A failed deploy can leave migrations applied.
 
+## Existing Cloud libraries
+
+The move to device downloads requires no database changes. Keep the existing private R2 bucket and D1 content. They provide recovery for articles whose publishers have since removed them. New web saves and transfers retain only links and library metadata in Cloud. Pasted notes continue to sync in full.
+
+After updating, close and reopen older installations to pick up the new app. Verify that a previously stored article and its images still open with the publisher unavailable. Before any future removal of hosted copies, export a complete ZIP, restore it into a separate Local library and check the text and illustrations offline. Retain the hosted copies until the owner has verified recovery and chosen to remove them.
+
 ## Release checks
 
 Use test data on a trusted HTTPS origin. On a physical iPhone, install from Safari using Add to Home Screen. Run the [reader steps](reader.md) from the Home Screen icon. Use a separate installation for restore tests.
 
 ### Local
 
-- Start without signing in. Check **Paste & Save** with text and a public HTTPS link. Verify a blocked page can use `/api/assist` once without credentials and that turning off **Assisted import for Local** prevents the request. Confirm no private API traffic.
+- Start without signing in. Check **Paste & Save** with text and a public HTTPS link. Verify a blocked page can use `/api/assist` once without credentials and that turning off **Assisted import** prevents the request. Confirm no private API traffic.
 - Cold-launch in airplane mode. Open an illustrated Archive article, reorder Inbox, search and save a link. Reconnect and verify the link downloads. Check VoiceOver and **Original**.
 - Export a ZIP to Files, restore it into an empty Local library and check images, Up next and the saved paragraph offline. Confirm that cancelling a replacement preserves the existing library.
 

@@ -81,6 +81,7 @@ test('an offline move wins over an MCP reorder and both devices keep their saves
   await browser('wait', 'article h1')
   await browser('tab', 'new', app.url)
   await browser('wait', 'input[type=url]')
+  await evaluate('window.confirm = () => true')
   await click('Sign out')
   await browser('wait', 'input[type=password]')
   await browser('tab', 'close')

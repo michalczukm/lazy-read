@@ -34,12 +34,12 @@ Follow the [ChatGPT setup steps](chatgpt.md). You can leave another client conne
 
 | Tool | Example | Result |
 | --- | --- | --- |
-| `save_article` | “Save this link to lazy-read” followed by one public HTTPS URL | Saves to Recently saved. A repeat keeps an Inbox article in place or restores it from Archive. Reader preparation happens separately. |
+| `save_article` | “Save this link to lazy-read” followed by one public HTTPS URL | Saves to Recently saved. A repeat keeps an Inbox article in place or restores it from Archive. The server extracts the title and reading time without storing the page. Devices download their own Reader copies. |
 | `list_queue` | “I have 15 minutes. Find me something to read.” | Use `maxMinutes: 15` and `limit: 1`. Returns the first ready article that fits, in Up next order followed by recent saves. Suggestions never change the order. |
 | `get_up_next` | “Show me my current Up next order.” | With editing approval, returns the ordered `ids`, current `version` and up to 50 Inbox articles with IDs, titles and sources. Pass `nextOffset` as `offset` for another page. |
 | `set_up_next` | “Move the article about trains to the top of Up next and keep the others in order.” | With editing approval and an explicit request, supply the complete ordered `ids` and the `version` from `get_up_next`. Omitted articles stay in Inbox. |
 
-The optional `maxMinutes` filter runs before `limit`, which defaults to 5 and accepts 1–10. Suggestions include a short title, publisher hostname, estimated minutes remaining and a private reader link. A reader link still requires Cloud access. New articles use the full estimate. For a saved position, lazy-read counts words from the current paragraph at 220 words per minute.
+The optional `maxMinutes` filter runs before `limit`, which defaults to 5 and accepts 1–10. Suggestions include a short title, publisher hostname, estimated minutes remaining and a private reader link. A reader link requires Cloud access. A suggestion can have a time estimate before the web article is available offline on this device. New articles use the full estimate. For a saved position, lazy-read counts words from the current paragraph at 220 words per minute.
 
 Publisher text is untrusted. Pasted notes use **Pasted text** for both title and source to keep the first line private. Identify a note by its article ID in the reader link. Tools never return article bodies, publisher URL parameters, Archive contents or paragraph positions. They cannot archive or delete articles.
 

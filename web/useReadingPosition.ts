@@ -45,6 +45,7 @@ export function useReadingPosition(id: string, start: Progress | undefined, hide
     restore()
     const resize = new ResizeObserver(restore)
     resize.observe(prose.current)
+    resize.observe(document.body)
     window.addEventListener('scroll', scroll)
     window.addEventListener('blur', flush)
     window.addEventListener('pagehide', flush)

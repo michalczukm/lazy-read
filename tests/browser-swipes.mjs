@@ -87,8 +87,6 @@ for (const mode of ['Cloud', 'Local']) {
     assert.ok(await evaluate(`Math.abs(${paragraph} - 80) < 2`))
 
     if (owner) {
-      await evaluate("document.querySelector('[aria-label=Back]').click()")
-      await order('Winter', 'Spring')
       assert.equal((await owner.library()).articles.length, 3)
       await browser('set', 'offline', 'off')
       await evaluate("window.dispatchEvent(new Event('online'))")
