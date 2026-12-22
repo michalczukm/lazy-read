@@ -16,6 +16,7 @@ export const articleSchema = z.strictObject({
   status: z.enum(["preparing", "ready", "failed"]),
   minutes: z.int().positive().nullable(),
   contentVersion: nonnegative.optional(),
+  linkOnly: z.boolean().optional(),
   remainingMinutes: nonnegative.nullish(),
 }).refine(article =>
   (article.status === "ready") === (article.minutes !== null) &&

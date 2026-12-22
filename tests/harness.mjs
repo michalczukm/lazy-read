@@ -2,6 +2,8 @@ import { readdir, readFile } from "node:fs/promises";
 import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import cloudflare from "../cloudflare.config.ts";
+import { normalizedUrl } from "../server/url.ts";
+import { diagram } from "./publisher.mjs";
 
 const { entrypoint, env, assets, ...worker } = cloudflare({ mode: "test" }).worker;
 const password = "browser-fixture";
@@ -77,6 +79,27 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
     return {
       url: (await mf.ready).origin,
       password,
+      db,
+      async seedLegacy(url, title = "Seasons in the valley", html = "<p>Early summer brought the first warm days to the valley.</p>") {
+        const id = crypto.randomUUID();
+        const createdAt = Date.now();
+        const key = `${id}/${createdAt}/0`;
+        const path = "/api/media/" + key;
+        const reader = {
+          html: html + `<figure><img src="${path}" alt="The valley in June"><figcaption>The first day of summer</figcaption></figure>`,
+          images: [path], language: "en", byline: "Jo Smith", frameBlocked: false,
+        };
+        await (await mf.getR2Bucket("MEDIA")).put(key, diagram, { httpMetadata: { contentType: "image/png" } });
+        await db.prepare(`
+          INSERT INTO articles (id, url, normalizedUrl, title, createdAt, position, status, startedAt, minutes, reader)
+          VALUES (?1, ?2, ?3, ?4, ?5, ?5, 'ready', ?5, 1, ?6)
+        `).bind(id, url, normalizedUrl(new URL(url)), title, createdAt, JSON.stringify(reader)).run();
+        const article = {
+          id, url, title, createdAt, contentVersion: createdAt, archived: false, upNext: null,
+          status: "ready", minutes: 1, progress: { paragraph: 0, version: 0 },
+        };
+        return { id, path, article };
+      },
       request: (path, init) => mf.dispatchFetch(new URL(path, "https://reader.test"), init),
       advance: (ms, failures) => mf.setOptions(options(ms, failures)),
       media: async () => (await (await mf.getR2Bucket("MEDIA")).list()).objects.map(({ key }) => key),

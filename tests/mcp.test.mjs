@@ -4,7 +4,7 @@ import { login } from './client.mjs'
 import { setup } from './harness.mjs'
 import { connect } from './mcp.mjs'
 import { authorize, clientId, connections, register, withChatGPT } from './oauth.mjs'
-import { html, page, prepared, publisher } from './publisher.mjs'
+import { assertLinksOnly, html, page, prepared, publisher } from './publisher.mjs'
 
 test('ChatGPT discovers just one read and one save tool after authorization', async t => {
   const app = await setup(t, withChatGPT())
@@ -128,7 +128,7 @@ test('list_queue returns ready articles in queue order without loading or moving
   const outbound = publisher(url => {
     fetches++
     if (url.pathname === '/failed') return new Response(null, { status: 404 })
-    return html(page(url.pathname.slice(1), '<p>Private article text for the reader alone.</p>'))
+    return html(page(url.pathname.slice(1), '<p>Private article text for the reader alone.</p><img src="/picture.png">'))
   })
   const app = await setup(t, withChatGPT(outbound))
   const owner = await login(app)
@@ -148,6 +148,8 @@ test('list_queue returns ready articles in queue order without loading or moving
 
   const before = (await owner.library()).articles
   const requests = fetches
+  assert.equal(requests, 4)
+  await assertLinksOnly(app)
   const result = await client.callTool({ name: 'list_queue', arguments: {} })
   assert.deepEqual(result.structuredContent, {
     articles: [
@@ -258,29 +260,63 @@ test('a break suggestion takes the first fitting Up next item, then falls back t
   assert.deepEqual(await owner.library(), before)
 })
 
-test('time remaining includes the saved block and counts nested text once, keeping the position private', async t => {
-  const app = await setup(t, withChatGPT(publisher(() => html(page('Long read',
-    '<p>' + 'sunlight '.repeat(4400) + '</p><blockquote><p>' + 'moonlight '.repeat(880) +
-    '</p></blockquote><p>' + 'starlight '.repeat(220) + '</p>'
-  )))))
+test('a legacy estimate includes the saved block and counts nested text once, keeping the position private', async t => {
+  const app = await setup(t, withChatGPT())
   const owner = await login(app)
   const client = await connect(t, app)
   const url = 'https://publisher.test/secret'
-  await owner.post('/api/articles', { url })
-  const { id } = await prepared(owner, url)
+  const { id } = await app.seedLegacy(url, 'Long read',
+    '<p>' + 'sunlight '.repeat(4400) + '</p><blockquote><p>' + 'moonlight '.repeat(880) +
+    '</p></blockquote><p>' + 'starlight '.repeat(220) + '</p>')
+  await app.db.prepare('UPDATE articles SET minutes = 25 WHERE id = ?').bind(id).run()
   const suggest = async maxMinutes => {
     const result = await client.callTool({ name: 'list_queue', arguments: { maxMinutes, limit: 1 } })
     assert.doesNotMatch(JSON.stringify(result), /secret|light|paragraph|progress/)
     return result.structuredContent.articles
   }
   assert.deepEqual(await suggest(15), [])
-  assert.equal((await owner.post('/api/articles/' + id + '/progress', { base: 0, paragraph: 2 })).status, 200)
+  assert.equal((await owner.post('/api/articles/' + id + '/progress', { base: 0, paragraph: 2, remainingMinutes: 1 })).status, 200)
   assert.deepEqual(await suggest(4), [])
   assert.deepEqual(await suggest(5), [{
     title: 'Long read', source: 'publisher.test', minutes: 5, readerUrl: 'https://reader.test/#article=' + id,
   }])
   await owner.post('/api/articles/' + id + '/progress', { base: 1, paragraph: 0 })
   assert.deepEqual(await suggest(15), [])
+})
+
+test('queue suggestions for device links follow the accepted paragraph through advances and rewinds', async t => {
+  const app = await setup(t, withChatGPT())
+  const owner = await login(app)
+  const client = await connect(t, app)
+  const id = crypto.randomUUID()
+  const sync = async change => {
+    const response = await owner.post('/api/sync', { opId: crypto.randomUUID(), id, ...change })
+    assert.equal(response.status, 200)
+  }
+  await sync({ action: 'save', url: 'https://publisher.test/secret', createdAt: 1 })
+  const suggest = async maxMinutes => {
+    const result = await client.callTool({ name: 'list_queue', arguments: { maxMinutes } })
+    assert.doesNotMatch(JSON.stringify(result), /secret|paragraph|progress/)
+    return result.structuredContent.articles.map(article => article.minutes)
+  }
+  const move = async (base, paragraph, remainingMinutes) => {
+    const result = await owner.post('/api/articles/' + id + '/progress', { base, paragraph, remainingMinutes })
+    assert.equal(result.status, 200)
+  }
+  assert.deepEqual(await suggest(30), [])
+  await sync({ action: 'metadata', title: 'Long read', minutes: 25, paragraph: 0, remainingMinutes: null })
+  assert.deepEqual(await suggest(15), [])
+  await move(0, 40, 5)
+  await move(0, 20, 12)
+  assert.deepEqual(await suggest(5), [5])
+  await move(1, 25, 30)
+  await move(0, 40, 5)
+  assert.deepEqual(await suggest(30), [25])
+  await move(2, 60, 2)
+  assert.deepEqual(await suggest(5), [2])
+  await move(3, 0, 1)
+  assert.deepEqual(await suggest(5), [])
+  await assertLinksOnly(app)
 })
 
 test('pasted text is suggested by reader link without disclosing a title drawn from its first line', async t => {
