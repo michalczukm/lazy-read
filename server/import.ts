@@ -32,9 +32,9 @@ const transfer = z.strictObject({
 });
 
 function prepare({ article, reading, images, replace }: z.infer<typeof transfer>) {
-  if (article.url ? reading || replace : !reading) return;
-  if (Object.keys(images).length !== (reading?.images.length ?? 0)) return;
-  if (!reading) return [];
+  const count = Object.keys(images).length;
+  if (article.url) return !reading && !replace && !count ? [] : undefined;
+  if (!reading || replace?.url || count !== reading.images.length) return;
   const media = [];
   const accept = imageBudget();
   if (!sanitizeReading(reading, article.url)) return;
@@ -59,13 +59,18 @@ async function reserve(db: D1Database, id: string) {
   return row!.startedAt;
 }
 
+function linkEstimate(paragraph: number, estimate?: number | null, minutes?: number | null) {
+  if (!paragraph || !estimate) return null;
+  return Math.min(estimate, minutes ?? estimate);
+}
+
 function writeArticle(
   db: D1Database, { opId, article, reading, replace }: z.infer<typeof transfer>, version: number, reader: string | null,
 ) {
   const key = article.url ? normalizedUrl(new URL(article.url)) : "text:" + article.id;
   const { title, archived, progress, minutes } = article;
   const remaining = reading ? remainingMinutes(reading.html, progress.paragraph)
-    : progress.paragraph && article.remainingMinutes ? Math.min(article.remainingMinutes, minutes ?? article.remainingMinutes) : null;
+    : linkEstimate(progress.paragraph, article.remainingMinutes, minutes);
   const status = minutes ? "ready" : "failed";
   const guard = `? NOT IN (SELECT id FROM retiredArticles) AND ${unseen}`;
   if (!replace) {
@@ -99,8 +104,7 @@ async function mergeMetadata(db: D1Database, request: z.infer<typeof metadata>, 
   if (paragraph < progress.paragraph) return "invalid";
   const advance = paragraph > progress.paragraph;
   const reading = advance && await readArticle(db, id);
-  const remaining = reading ? remainingMinutes(reading.html, paragraph)
-    : paragraph && estimate ? Math.min(estimate, merge.minutes ?? minutes ?? estimate) : null;
+  const remaining = reading ? remainingMinutes(reading.html, paragraph) : linkEstimate(paragraph, estimate, merge.minutes ?? minutes);
   const match = `id = ? AND url = ? AND minutes IS ? AND coalesce(startedAt, 0) = ? AND archived = ? AND paragraph = ?
     AND progressVersion = ? AND ${visibleStatus} = ? AND ${unseen}`;
   const args = [id, merge.url, merge.minutes, merge.contentVersion, merge.archived, progress.paragraph, progress.version,
@@ -111,7 +115,11 @@ async function mergeMetadata(db: D1Database, request: z.infer<typeof metadata>, 
       UPDATE articles SET archived = ?1, paragraph = ?2, progressVersion = progressVersion + ?3,
         title = CASE WHEN reader IS NULL AND title = '' THEN coalesce(?4, title) ELSE title END,
         minutes = coalesce(minutes, ?5), status = CASE WHEN ?5 IS NOT NULL THEN 'ready' ELSE status END,
-        remainingMinutes = CASE WHEN ?3 THEN ?6 WHEN reader IS NULL THEN coalesce(remainingMinutes, ?6) ELSE remainingMinutes END
+        remainingMinutes = CASE
+          WHEN ?3 THEN ?6
+          WHEN reader IS NOT NULL THEN remainingMinutes
+          WHEN minutes IS NULL AND remainingMinutes > ?5 THEN ?5
+          ELSE coalesce(remainingMinutes, ?6) END
       WHERE ${match}
     `).bind(archived, paragraph, Number(advance), title ?? null, minutes ?? null, remaining, ...args),
     db.prepare("INSERT INTO syncReceipts (opId, id) SELECT ?, ? WHERE changes() = 1").bind(opId, id),
