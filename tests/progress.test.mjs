@@ -27,7 +27,7 @@ test('a second device resumes at the saved paragraph even after a repeated save'
   assert.deepEqual(await update.json(), saved)
   await phone.post('/api/articles', { url })
   assert.deepEqual((await phone.library()).articles[0].progress, saved)
-  assert.deepEqual((await (await phone.get(path)).json()).progress, saved)
+  assert.equal((await phone.get(path)).status, 404)
 })
 
 for (const [first, second] of [[40, 70], [70, 40]]) {
@@ -56,7 +56,10 @@ test('invalid, unauthenticated and post-deletion updates cannot alter the librar
   const { app, owner, article, progress } = await reading(t)
   const update = { base: 0, paragraph: 5 }
   assert.equal((await app.request(progress, jsonPost(update))).status, 401)
-  for (const body of [{}, { ...update, base: -1 }, { ...update, paragraph: 2.5 }, { ...update, paragraph: '9' }]) {
+  for (const body of [
+    {}, { ...update, base: -1 }, { ...update, paragraph: 2.5 }, { ...update, paragraph: '9' },
+    ...[-1, 0, 1.5, '2', 1e9].map(remainingMinutes => ({ ...update, remainingMinutes })),
+  ]) {
     assert.equal((await owner.post(progress, body)).status, 400)
   }
   assert.deepEqual((await owner.library()).articles, [article])

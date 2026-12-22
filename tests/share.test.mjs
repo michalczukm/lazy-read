@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setup } from './harness.mjs'
 import { beforeRateLimitBurst, jsonPost, login } from './client.mjs'
+import { assertLinksOnly, illustration, prepared, publisher } from './publisher.mjs'
 
 const keyPath = '/api/shortcut/key'
 const revokePath = '/api/shortcut/revoke'
@@ -32,6 +33,23 @@ function share(app, key, url) {
     body: JSON.stringify({ url }),
   })
 }
+
+test('Shortcut prepares title and time without downloading pictures or keeping a Reader copy', async t => {
+  const requests = []
+  const app = await setup(t, publisher(source => {
+    requests.push(source.href)
+    return illustration(source)
+  }))
+  const owner = await login(app)
+  const url = 'https://publisher.test/reading'
+  assert.equal((await share(app, await issue(owner), url)).status, 200)
+  const article = await prepared(owner, url)
+  assert.equal(article.linkOnly, true)
+  assert.equal(article.title, 'Seasons in the valley')
+  assert.equal(article.minutes, 1)
+  assert.deepEqual(requests, [url])
+  await assertLinksOnly(app)
+})
 
 test('sharing after sign-out gives the same acknowledgement for a new or repeated save until revoked', async t => {
   const app = await setup(t)

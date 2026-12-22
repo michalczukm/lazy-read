@@ -3,22 +3,36 @@ import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { setup } from './harness.mjs'
 import { login } from './client.mjs'
-import { diagram, html, illustration, page, prepared, publisher } from './publisher.mjs'
+import { assertLinksOnly, assist, diagram, html, illustration, page, prepared, publisher } from './publisher.mjs'
 
 const url = 'https://publisher.test/reading'
 
 test('Reader shows private illustrations in place and keeps captions and text for missing ones', async t => {
   const app = await setup(t, publisher(illustration))
-  const owner = await login(app)
-  await owner.post('/api/articles', { url })
-  const article = await prepared(owner, url)
-  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  const { reading } = await assist(app, url)
   assert.match(reading.html, /Early summer.*<figure>.*<img [^>]*alt="The valley in June"[^>]*>.*<figcaption>The first day of summer.*Snow returns.*The last day of autumn.*By December/s)
   assert.doesNotMatch(reading.html, /publisher.test|valley.png|missing.png/)
   assert.equal(reading.images.length, 1)
   const [path] = reading.images
-  assert.ok(path.startsWith('/api/'))
+  assert.ok(path.startsWith('/local-media/'))
   assert.ok(reading.html.includes(`src="${path}"`))
+  await assertLinksOnly(app)
+})
+
+test('legacy Reader text and images stay private and recoverable after the publisher vanishes', async t => {
+  const app = await setup(t, publisher(() => new Response(null, { status: 410 })))
+  const { id, path, article } = await app.seedLegacy(url)
+  const owner = await login(app)
+  const original = await owner.library()
+  assert.deepEqual(original.articles, [article])
+  const action = { id, opId: crypto.randomUUID(), action: 'metadata', title: 'Other', minutes: 3, paragraph: 0, remainingMinutes: null }
+  assert.equal((await owner.post('/api/sync', action)).status, 200)
+  assert.equal((await owner.post('/api/articles', { url })).status, 200)
+  assert.equal((await owner.post('/api/articles/' + id + '/retry')).status, 409)
+  assert.deepEqual((await owner.library()).articles, [article])
+  const reading = await (await owner.get('/api/articles/' + id)).json()
+  assert.deepEqual(reading.images, [path])
+  assert.match(reading.html, /Early summer/)
   assert.equal((await app.request(path)).status, 401)
   const { key } = await (await owner.post('/api/shortcut/key')).json()
   assert.equal((await app.request(path, { headers: { authorization: 'Bearer ' + key } })).status, 401)
@@ -46,10 +60,7 @@ test('unsafe destinations, oversized files and disguised HTML keep only the alte
       default: return png(diagram)
     }
   }, host => host === 'private.test' ? '192.168.1.1' : '93.184.216.34'))
-  const owner = await login(app)
-  await owner.post('/api/articles', { url })
-  const article = await prepared(owner, url)
-  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  const { reading } = await assist(app, url)
   assert.match(reading.html, /Figure redirect.*Figure oversized.*Figure html.*Figure svg.*alt="Figure valid"/s)
   assert.equal(reading.images.length, 1)
   assert.equal(reading.html.match(/<img /g).length, 1)
@@ -71,60 +82,53 @@ test('truncated image containers leave alt text while a real JPEG is still reada
     valid: jpeg,
   }
   const pictures = Object.keys(media).map(name => `<figure><img src="/${name}" alt="Figure ${name}"></figure>`).join('')
-  const owner = await login(await setup(t, publisher(({ pathname }) => {
+  const app = await setup(t, publisher(({ pathname }) => {
     if (pathname === '/reading') return html(page('Gallery', `<p>Views of the city.</p>${pictures}`))
     const name = pathname.slice(1)
     return new Response(media[name], { headers: { 'content-type': 'image/' + (name === 'valid' ? 'jpeg' : name) } })
-  })))
-  await owner.post('/api/articles', { url })
-  const article = await prepared(owner, url)
-  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  }))
+  const { reading, data } = await assist(app, url)
   assert.equal(reading.images.length, 1)
   assert.match(reading.html, /Figure jpeg.*Figure png.*Figure gif.*Figure webp.*alt="Figure valid"/s)
-  assert.deepEqual(Buffer.from(await (await owner.get(reading.images[0])).arrayBuffer()), jpeg)
+  assert.deepEqual(Buffer.from(await data.get(reading.images[0]).arrayBuffer()), jpeg)
 })
 
 test('long galleries have a request budget and repeated images share one private copy', async t => {
   const sources = ['/first', '/first', ...Array.from({ length: 10 }, (_, i) => '/image-' + i)]
   const gallery = sources.map(src => `<figure><img alt="Illustration ${src}" src="${src}"></figure>`).join('')
   const requests = []
-  const owner = await login(await setup(t, publisher(({ pathname }) => {
+  const app = await setup(t, publisher(({ pathname }) => {
     if (pathname === '/reading') return html(page('Gallery', `<p>Views of the city.</p>${gallery}`))
     requests.push(pathname)
     return new Response(diagram, { headers: { 'content-type': 'image/png' } })
-  })))
-  await owner.post('/api/articles', { url })
-  const article = await prepared(owner, url)
-  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  }))
+  const { reading } = await assist(app, url)
   assert.equal(requests.length, 8)
   assert.equal(reading.images.length, 8)
   assert.equal(reading.html.split(reading.images[0]).length - 1, 2)
   assert.match(reading.html, /Illustration \/image-9/)
 })
 
-test('deleting a saved article revokes its images, including across saves during a delayed download', async t => {
+test('deletion revokes legacy images and a late metadata response cannot resurrect a link', async t => {
   const started = Promise.withResolvers()
   const resume = Promise.withResolvers()
   t.after(() => resume.resolve())
-  let delayed = false
-  const owner = await login(await setup(t, publisher(async destination => {
-    if (delayed && destination.pathname === '/valley.png') {
+  let delayed = true
+  const app = await setup(t, publisher(async destination => {
+    if (delayed) {
       started.resolve()
       await resume.promise
     }
     return illustration(destination)
-  })))
+  }))
+  const owner = await login(app)
   const remove = async id => {
     const response = await owner.post('/api/organize', { action: 'delete', id, confirmed: true, archived: false })
     assert.equal(response.status, 200)
   }
-  await owner.post('/api/articles', { url })
-  const first = await prepared(owner, url)
-  const { images: [path] } = await (await owner.get('/api/articles/' + first.id)).json()
-  await remove(first.id)
+  const { id, path } = await app.seedLegacy(url)
+  await remove(id)
   assert.equal((await owner.get(path)).status, 404)
-
-  delayed = true
   await owner.post('/api/articles', { url })
   await started.promise
   const [pending] = (await owner.library()).articles
@@ -133,11 +137,11 @@ test('deleting a saved article revokes its images, including across saves during
   resume.resolve()
   await owner.post('/api/articles', { url })
   const latest = await prepared(owner, url)
-  const { images: [replacement] } = await (await owner.get('/api/articles/' + latest.id)).json()
-  assert.equal((await owner.get(replacement)).status, 200)
+  assert.equal(latest.status, 'ready')
   assert.equal((await owner.get(path)).status, 404)
   assert.equal((await owner.get('/api/articles/' + pending.id)).status, 404)
-  assert.deepEqual((await owner.library()).articles.map(a => a.id), [latest.id])
+  assert.deepEqual((await owner.library()).articles, [latest])
+  await storedImages(app, 0)
 })
 
 async function storedImages(app, count) {
@@ -150,11 +154,9 @@ async function storedImages(app, count) {
 }
 
 test('a confirmed deletion succeeds during an R2 outage and the next library sync cleans up', async t => {
-  const app = await setup(t, publisher(illustration))
+  const app = await setup(t)
   const owner = await login(app)
-  await owner.post('/api/articles', { url })
-  const article = await prepared(owner, url)
-  const { images: [path] } = await (await owner.get('/api/articles/' + article.id)).json()
+  const { article, path } = await app.seedLegacy(url)
   await app.advance(1000, { failMediaDeletes: true })
   const removed = await owner.post('/api/organize', {
     action: 'delete', id: article.id, confirmed: true, archived: false,
@@ -168,25 +170,15 @@ test('a confirmed deletion succeeds during an R2 outage and the next library syn
   await storedImages(app, 0)
 })
 
-test('retrying an interrupted download cleans only the old attempt when R2 recovers', async t => {
-  const wait = Promise.withResolvers()
-  t.after(() => wait.resolve())
-  let paused = true
-  const app = await setup(t, publisher(async destination => {
-    if (paused && destination.pathname === '/missing.png') await wait.promise
-    return illustration(destination)
-  }))
+test('retrying an interrupted legacy download cleans only the old attempt when R2 recovers', async t => {
+  const app = await setup(t, publisher(illustration))
   const owner = await login(app)
-  await owner.post('/api/articles', { url })
-  const [pending] = (await owner.library()).articles
-  await storedImages(app, 1)
+  const { id } = await app.seedLegacy(url)
+  await app.db.prepare("UPDATE articles SET reader = NULL, status = 'preparing', minutes = NULL WHERE id = ?").bind(id).run()
+  const { path } = await app.seedLegacy('https://publisher.test/other')
   await app.advance(31_000, { failMediaDeletes: true })
-  paused = false
-  wait.resolve()
-  const retry = '/api/articles/' + pending.id + '/retry'
-  assert.equal((await owner.post(retry)).status, 200)
-  const article = await prepared(owner, url)
-  const { images: [path] } = await (await owner.get('/api/articles/' + article.id)).json()
+  assert.equal((await owner.post('/api/articles/' + id + '/retry')).status, 200)
+  assert.equal((await prepared(owner, url)).status, 'ready')
   assert.equal((await app.media()).length, 2)
   await app.advance(32_000)
   await owner.library()

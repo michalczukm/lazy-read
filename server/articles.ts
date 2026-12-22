@@ -1,5 +1,4 @@
 import { cleanupImages } from "./images";
-import { cloudImagePath } from "../content/images";
 import { extract } from "../content/extract";
 import { fetchRemote } from "./remote";
 import type { Article, Progress } from "../shared";
@@ -16,12 +15,16 @@ export const visibleStatus = `CASE WHEN ${stalled} THEN 'failed' ELSE status END
 export async function listArticles(db: D1Database): Promise<Article[]> {
   const { results } = await db.prepare(`
     SELECT id, url, title, archived, upNext, createdAt, minutes, paragraph, progressVersion,
-        coalesce(startedAt, 0) AS contentVersion,
+        coalesce(startedAt, 0) AS contentVersion, reader IS NULL AS missingReader, remainingMinutes,
         ${visibleStatus} AS status
     FROM articles ${priorityJoin} ORDER BY position DESC, articles.rowid DESC
-  `).bind(Date.now() - attemptLifetime).all<Omit<Article, "archived" | "progress"> & { archived: number, paragraph: number, progressVersion: number }>();
-  return results.map(({ paragraph, progressVersion, ...article }) => ({
+  `).bind(Date.now() - attemptLifetime).all<Omit<Article, "archived" | "progress"> & {
+    archived: number, paragraph: number, progressVersion: number, missingReader: number,
+  }>();
+  return results.map(({ paragraph, progressVersion, missingReader, remainingMinutes, ...article }) => ({
     ...article, archived: Boolean(article.archived), progress: { paragraph, version: progressVersion },
+    ...(article.url && missingReader && { linkOnly: true }),
+    ...(remainingMinutes != null && { remainingMinutes }),
   }));
 }
 
@@ -36,18 +39,34 @@ export async function saveArticle(
   const key = normalizedUrl(url);
   const save = env.DB.prepare(`
     INSERT INTO articles (id, url, normalizedUrl, createdAt, status, startedAt, position)
-    SELECT ?, ?, ?, ?, 'preparing', ?, coalesce(?, (SELECT max(?, coalesce(max(position), 0) + 1) FROM articles))
+    SELECT ?, ?, ?, ?, ?, ?, coalesce(?, (SELECT max(?, coalesce(max(position), 0) + 1) FROM articles))
     WHERE ${unseen} AND ? NOT IN (SELECT id FROM articles) AND ? NOT IN (SELECT id FROM retiredArticles)
     ON CONFLICT(normalizedUrl) DO UPDATE SET archived = 0, position = excluded.position
     WHERE articles.archived = 1
     RETURNING id
-  `).bind(id, url.href, key, createdAt, startedAt, device?.createdAt ?? null, startedAt, device?.opId ?? null, id, id);
+  `).bind(id, url.href, key, createdAt, device ? "failed" : "preparing", device ? null : startedAt,
+    device?.createdAt ?? null, startedAt, device?.opId ?? null, id, id);
   const [change, , replay] = await env.DB.batch<{ id: string }>([
     save, ...device ? receipt(env.DB, device.opId, id, key) : [],
   ]);
   const saved = change.results[0]?.id;
-  if (saved === id) ctx.waitUntil(prepare(env, id, url.href, startedAt));
+  if (!device && saved === id) ctx.waitUntil(prepare(env.DB, id, url.href, startedAt));
   return replay?.results[0].id ?? id;
+}
+
+export async function saveMetadata(db: D1Database, op: {
+  id: string, opId: string, title: string, minutes: number, paragraph: number, remainingMinutes: number | null,
+}) {
+  const { id, opId, title, minutes, paragraph, remainingMinutes } = op;
+  const [, , replay] = await db.batch<{ id: string }>([
+    db.prepare(`
+      UPDATE articles SET status = 'ready', title = coalesce(nullif(title, ''), ?1), minutes = coalesce(minutes, ?2),
+        remainingMinutes = min(coalesce(minutes, ?2), coalesce(remainingMinutes, CASE WHEN paragraph = ?3 THEN ?4 END))
+      WHERE id = ?5 AND url != '' AND reader IS NULL AND ${unseen}
+    `).bind(title, minutes, paragraph, paragraph ? remainingMinutes : null, id, opId),
+    ...receipt(db, opId, id),
+  ]);
+  return replay.results[0].id;
 }
 
 export function queueImageCleanup(db: D1Database, match: string) {
@@ -60,7 +79,7 @@ export function queueImageCleanup(db: D1Database, match: string) {
 
 export async function retryArticle(env: Env, id: string, ctx: ExecutionContext, opId: string | null = null) {
   const now = Date.now();
-  const match = `id = ? AND (status = 'failed' OR ${stalled}) AND ${unseen}`;
+  const match = `id = ? AND reader IS NULL AND (status = 'failed' OR ${stalled}) AND ${unseen}`;
   const args = [id, now - attemptLifetime, opId];
   const [, retry, , replay] = await env.DB.batch<{ id: string, url: string, startedAt: number }>([
     queueImageCleanup(env.DB, match).bind(...args),
@@ -73,41 +92,30 @@ export async function retryArticle(env: Env, id: string, ctx: ExecutionContext, 
   const attempt = retry.results[0];
   if (attempt) {
     ctx.waitUntil(cleanupImages(env));
-    ctx.waitUntil(prepare(env, id, attempt.url, attempt.startedAt));
+    ctx.waitUntil(prepare(env.DB, id, attempt.url, attempt.startedAt));
   }
   return replay?.results[0].id ?? (attempt ? id : false);
 }
 
 export async function readArticle(db: D1Database, id: string) {
-  const row = await db.prepare("SELECT reader, paragraph, progressVersion AS version FROM articles WHERE id = ? AND status = 'ready'")
+  const row = await db.prepare(`
+    SELECT reader, paragraph, progressVersion AS version FROM articles WHERE id = ? AND status = 'ready' AND reader IS NOT NULL
+  `)
     .bind(id).first<Progress & { reader: string }>();
   if (!row) return null;
   const { reader, ...progress } = row;
   return { images: [], ...JSON.parse(reader), progress };
 }
 
-async function prepare(env: Env, id: string, url: string, startedAt: number) {
-  let uploaded = false;
+async function prepare(db: D1Database, id: string, url: string, startedAt: number) {
+  const match = "id = ? AND startedAt = ? AND status = 'preparing' AND reader IS NULL";
   try {
-    const { title, minutes, reading } = await extract(url, fetchRemote, async (index, bytes, type) => {
-      const key = `${id}/${startedAt}/${index}`;
-      await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: type } });
-      uploaded = true;
-      return cloudImagePath(key);
-    });
-    const body = JSON.stringify(reading);
-    const result = await env.DB.prepare(`
-      UPDATE articles SET status = 'ready', title = ?, minutes = ?, reader = ?
-      WHERE id = ? AND startedAt = ?
-    `).bind(title, minutes, body, id, startedAt).run();
-    if (result.meta.changes) return;
+    const { title, minutes } = await extract(url, fetchRemote);
+    await db.prepare(`
+      UPDATE articles SET status = 'ready', title = ?, minutes = ?, remainingMinutes = min(remainingMinutes, ?)
+      WHERE ${match}
+    `).bind(title, minutes, minutes, id, startedAt).run();
   } catch {
-    await env.DB.prepare("UPDATE articles SET status = 'failed' WHERE id = ? AND startedAt = ?")
-      .bind(id, startedAt).run();
-  }
-  if (uploaded) {
-    await env.DB.prepare("INSERT OR REPLACE INTO imageCleanup (id, startedAt) VALUES (?, ?)")
-      .bind(id, startedAt).run();
-    await cleanupImages(env);
+    await db.prepare(`UPDATE articles SET status = 'failed' WHERE ${match}`).bind(id, startedAt).run();
   }
 }

@@ -24,7 +24,7 @@ function charset(headers: Headers, bytes: Uint8Array) {
     document.querySelector('meta[http-equiv="content-type" i]')?.getAttribute("content")?.match(declaration)?.[1];
 }
 
-export async function extract(source: string, fetchSource: FetchSource, save: Parameters<typeof collectImages>[3]) {
+export async function extract(source: string, fetchSource: FetchSource, save?: Parameters<typeof collectImages>[3]) {
   const { url, headers, bytes } = await fetchSource(source, ["text/html", "application/xhtml+xml"], 2_000_000);
   const decoder = new TextDecoder(charset(headers, bytes), { fatal: true, ignoreBOM: false });
   const { document } = parseHTML(decoder.decode(bytes));
@@ -59,7 +59,7 @@ export async function extract(source: string, fetchSource: FetchSource, save: Pa
   if (!clean.body.querySelector("p,li,pre,blockquote") || !clean.body.textContent.trim()) {
     throw new Error("No article text");
   }
-  const blocked = await collectImages(reading, imageUrls, fetchSource, save);
+  const blocked = save ? await collectImages(reading, imageUrls, fetchSource, save) : false;
   if (!hasArticleText(reading.html)) throw new Error("No article text");
   // Leave room for metadata and URLs within D1's 2,000,000-byte row limit.
   if (portableBytes(reading) > maxReadingBytes) throw new Error("Article too large");

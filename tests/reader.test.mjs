@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setup } from './harness.mjs'
 import { login } from './client.mjs'
-import { html, page, prepared, publisher, technical } from './publisher.mjs'
+import { assertLinksOnly, assist, html, page, prepared, publisher, technical } from './publisher.mjs'
 
 const url = 'https://publisher.test/reading'
 
@@ -30,7 +30,10 @@ test('a saved link is available while its short article prepares privately', asy
   const response = await owner.get(path)
   assert.equal(response.headers.get('content-security-policy'), "frame-ancestors 'none'")
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
-  const reader = await response.json()
+  assert.equal(response.status, 404)
+  assert.equal(article.linkOnly, true)
+  await assertLinksOnly(app)
+  const { reading: reader } = await assist(app, url)
   assert.equal(reader.language, 'en')
   assert.equal(reader.byline, 'Jo Smith')
   assert.match(reader.html, /<p>The first swallows have arrived in town\.<\/p>/)
@@ -38,13 +41,11 @@ test('a saved link is available while its short article prepares privately', asy
 })
 
 test('technical writing retains its structure without executing or loading publisher content', async t => {
-  const owner = await login(await setup(t, publisher(() => html(technical, {
+  const app = await setup(t, publisher(() => html(technical, {
     'x-frame-options': 'SAMEORIGIN',
-  }))))
-  await owner.post('/api/articles', { url })
-  const article = await prepared(owner, url)
-  assert.equal(article.title, 'A guide to article parsing')
-  const reader = await (await owner.get('/api/articles/' + article.id)).json()
+  })))
+  const { title, reading: reader } = await assist(app, url)
+  assert.equal(title, 'A guide to article parsing')
   assert.equal(reader.frameBlocked, true)
   assert.match(reader.html, /Our first paragraph.*<h2>Implementation<\/h2>.*Our closing paragraph/s)
   assert.match(reader.html, /href="https:\/\/publisher.test\/reference"/)
@@ -60,17 +61,15 @@ test('technical writing retains its structure without executing or loading publi
 
 test('a declared Latin-1 encoding preserves accents in the title and article', async t => {
   const content = page('Café du jour', '<p>La récolte est déjà terminée.</p>')
-  const owner = await login(await setup(t, publisher(({ pathname }) => {
+  const app = await setup(t, publisher(({ pathname }) => {
     const body = pathname === '/meta' ? content.replace('<head>', '<head><meta charset="iso-8859-1">') : content
     return html(Buffer.from(body, 'latin1'), {
       'content-type': pathname === '/meta' ? 'text/html' : 'text/html; Charset="ISO-8859-1"',
     })
-  })))
+  }))
   for (const url of ['https://publisher.test/header', 'https://publisher.test/meta']) {
-    await owner.post('/api/articles', { url })
-    const article = await prepared(owner, url)
-    assert.equal(article.title, 'Café du jour')
-    const reading = await (await owner.get('/api/articles/' + article.id)).json()
+    const { title, reading } = await assist(app, url)
+    assert.equal(title, 'Café du jour')
     assert.match(reading.html, /La récolte est déjà terminée/)
   }
 })
@@ -79,17 +78,15 @@ test('a table keeps its native markup inside a named keyboard scroll region', as
   const content = page('Seasons', `<p>Some temperatures in the valley.</p>
     <table onclick="injected()"><caption>Winter &amp; summer</caption>
     <tr><th>Season</th><th>Temperature</th></tr><tr><td>June</td><td>25</td></tr></table>`)
-  const owner = await login(await setup(t, publisher(() => html(content))))
-  await owner.post('/api/articles', { url })
-  const article = await prepared(owner, url)
-  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  const app = await setup(t, publisher(() => html(content)))
+  const { reading } = await assist(app, url)
   assert.match(reading.html, /<div role="region" aria-label="Winter &amp; summer" tabindex="0"><table>.*<td>June<\/td>.*<\/table><\/div>/s)
   assert.doesNotMatch(reading.html, /onclick|injected/)
 })
 
 test('only public destinations receive requests, with no reader credentials, including redirects', async t => {
   const requests = []
-  const owner = await login(await setup(t, publisher((destination, request) => {
+  const app = await setup(t, publisher((destination, request) => {
     requests.push({
       host: destination.hostname,
       cookie: request.headers.get('cookie'),
@@ -106,7 +103,8 @@ test('only public destinations receive requests, with no reader credentials, inc
     if (host === 'private.test') return '10.0.0.5'
     if (host === 'mixed.test' && type === 28) return 'fd00::1'
     return '93.184.216.34'
-  })))
+  }))
+  const owner = await login(app)
   for (const url of ['https://private.test/secret', 'https://mixed.test/secret',
     'https://publisher.test/private', 'https://publisher.test/local', 'https://publisher.test/loop']) {
     await owner.post('/api/articles', { url })
@@ -121,7 +119,7 @@ test('only public destinations receive requests, with no reader credentials, inc
   const article = await prepared(owner, redirect)
   assert.equal(article.url, redirect)
   assert.equal(article.status, 'ready')
-  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  const { reading } = await assist(app, redirect)
   assert.match(reading.html, /https:\/\/final.test\/reference/)
   assert.equal(reading.frameBlocked, true)
   assert.ok(requests.every(item => item.cookie === null && item.auth === null))
@@ -172,15 +170,13 @@ test('a section heading that shares words with the title is preserved', async t 
     ['Energy', 'Saving Energy'],
     ['Machine learning and statistics', 'Machine learning'],
   ]
-  const owner = await login(await setup(t, publisher(({ pathname }) => {
+  const app = await setup(t, publisher(({ pathname }) => {
     const [title, heading] = cases[pathname.slice(1)]
     return html(page(title, `<h2>${heading}</h2><p>The first paragraph of this section.</p>`))
-  })))
+  }))
   for (const [index, [, heading]] of cases.entries()) {
     const url = 'https://publisher.test/' + index
-    await owner.post('/api/articles', { url })
-    const article = await prepared(owner, url)
-    const reading = await (await owner.get('/api/articles/' + article.id)).json()
+    const { reading } = await assist(app, url)
     assert.ok(reading.html.includes(`<h2>${heading}</h2>`), reading.html)
   }
 })
@@ -188,10 +184,8 @@ test('a section heading that shares words with the title is preserved', async t 
 test('a publisher that repeats a title prefix does not create an extra heading', async t => {
   const title = 'From Markup to Text: A Guide to Article Parsing'
   const content = page(title, `<h2>From Markup to Text: ${title}</h2><p>The first paragraph of the article.</p>`)
-  const owner = await login(await setup(t, publisher(() => html(content))))
-  await owner.post('/api/articles', { url })
-  const article = await prepared(owner, url)
-  const reading = await (await owner.get('/api/articles/' + article.id)).json()
+  const app = await setup(t, publisher(() => html(content)))
+  const { reading } = await assist(app, url)
   assert.match(reading.html, /The first paragraph/)
   assert.doesNotMatch(reading.html, /From Markup to Text/)
 })

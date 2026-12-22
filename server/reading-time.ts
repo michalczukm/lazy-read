@@ -1,5 +1,8 @@
 import { parseHTML } from "linkedom";
-import { readingMinutes } from "../content/text";
+import { z } from "zod";
+import { maxReadingBytes, readingMinutes } from "../content/text";
+
+export const duration = z.int().positive().max(readingMinutes(maxReadingBytes));
 
 export function remainingMinutes(html: string, paragraph: number) {
   if (!paragraph) return null;

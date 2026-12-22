@@ -1,4 +1,19 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import assert from 'node:assert/strict'
+import { jsonPost } from './client.mjs'
+
+export async function assist(app, url) {
+  const response = await app.request('/api/assist', jsonPost({ url }))
+  assert.equal(response.status, 200)
+  const data = await response.formData()
+  return { ...JSON.parse(data.get('article')), data }
+}
+
+export async function assertLinksOnly(app) {
+  const copies = await app.db.prepare("SELECT count(*) FROM articles WHERE url != '' AND reader IS NOT NULL").first('count(*)')
+  assert.equal(copies, 0)
+  assert.deepEqual(await app.media(), [])
+}
 
 export function html(body, headers = {}) {
   return new Response(body, {

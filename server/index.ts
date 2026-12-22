@@ -1,5 +1,6 @@
 import { publicUrl } from "./url";
 import { deviceCopy } from "../content/extract";
+import { maxMetadataLength } from "../content/text";
 import { fetchRemote } from "./remote";
 import { z } from "zod";
 import { readBody } from "./body";
@@ -7,7 +8,8 @@ import { importArticle } from "./import";
 import { listConnections, oauth, revokeConnection } from "./oauth";
 import { move, priorities, setPriorities } from "./priorities";
 import { saveProgress } from "./progress";
-import { listArticles, readArticle, retryArticle, saveArticle } from "./articles";
+import { duration } from "./reading-time";
+import { listArticles, readArticle, retryArticle, saveArticle, saveMetadata } from "./articles";
 import { cleanupImages, readImage } from "./images";
 import { organize } from "./organize";
 import { issueShortcutKey, revokeShortcutKey, shortcutActive, validShortcutKey } from "./shortcut";
@@ -18,6 +20,10 @@ const operation = z.discriminatedUnion("action", [
   z.strictObject({
     ...identity, action: z.literal("save"), url: z.string(),
     createdAt: z.int().min(0).max(8_640_000_000_000_000),
+  }),
+  z.strictObject({
+    ...identity, action: z.literal("metadata"), title: z.string().max(maxMetadataLength),
+    minutes: duration, paragraph: z.int().nonnegative(), remainingMinutes: duration.nullable(),
   }),
   z.strictObject({ ...identity, action: z.literal("move"), before: z.uuid().nullish() }),
   z.strictObject({ ...identity, action: z.enum(["unpin", "archive", "restore", "retry"]) }),
@@ -146,7 +152,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     return Response.json({ ok: true });
   }
   if (route === "POST /api/sync") {
-    const body = await readJson(request);
+    const body = await readJson(request, 100_000);
     if (body instanceof Response) return body;
     const parsed = operation.safeParse(body);
     if (!parsed.success) return error(400, "Invalid library change.");
@@ -155,6 +161,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     if (op.action === "save") {
       id = await saveArticle(env, op.url, ctx, op);
       if (!id) return error(400, "Enter one public HTTPS article URL.");
+    } else if (op.action === "metadata") {
+      id = await saveMetadata(env.DB, op);
     } else if (op.action === "retry") {
       id = await retryArticle(env, op.id, ctx, op.opId);
     } else if (op.action === "move" || op.action === "unpin") {

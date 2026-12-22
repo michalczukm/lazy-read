@@ -61,7 +61,8 @@ test('extracted articles with long metadata survive backup and Cloud transfer', 
   })
   const { articles, copies } = await readBackup(backup)
   const owner = await login(app)
-  const body = { opId: crypto.randomUUID(), article: articles[0], ...copies[article.id] }
+  assert.deepEqual(copies[article.id].reading, reading)
+  const body = { opId: crypto.randomUUID(), article: articles[0], reading: null, images: {} }
   assert.equal((await owner.post('/api/import', body)).status, 200)
   assert.equal((await owner.library()).articles[0].title, long.slice(0, 16_384))
   assert.equal(reading.byline.length, 16_384)

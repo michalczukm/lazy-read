@@ -4,7 +4,7 @@ import { maxReadingBytes } from "../content/text";
 import { sanitizeReading } from "../content/markup";
 import { articleSchema, imagePathSchema, readingSchema } from "../content/portable";
 import { attemptLifetime, queueImageCleanup, readArticle, visibleStatus } from "./articles";
-import { remainingMinutes } from "./reading-time";
+import { duration, remainingMinutes } from "./reading-time";
 import { removePriority } from "./priorities";
 import { cleanupImages } from "./images";
 import { unseen } from "./receipts";
@@ -16,11 +16,14 @@ const metadata = z.strictObject({
   merge: reviewed,
   paragraph: z.int().nonnegative(),
   archived: z.boolean(),
-});
+  title: articleSchema.shape.title.optional(),
+  minutes: duration.optional(),
+  remainingMinutes: duration.nullish(),
+}).refine(({ title, minutes }) => (title === undefined) === (minutes === undefined));
 
 const transfer = z.strictObject({
   opId: z.uuid(),
-  article: articleSchema,
+  article: articleSchema.safeExtend({ minutes: duration.nullable(), remainingMinutes: duration.nullish() }),
   replace: reviewed.optional(),
   reading: readingSchema.nullable(),
   images: z.record(imagePathSchema, z.strictObject({
@@ -28,8 +31,8 @@ const transfer = z.strictObject({
   })),
 });
 
-function prepare({ article, reading, images }: z.infer<typeof transfer>) {
-  if ((article.status === "ready") !== !!reading) return;
+function prepare({ article, reading, images, replace }: z.infer<typeof transfer>) {
+  if (article.url ? reading || replace : !reading) return;
   if (Object.keys(images).length !== (reading?.images.length ?? 0)) return;
   if (!reading) return [];
   const media = [];
@@ -61,8 +64,9 @@ function writeArticle(
 ) {
   const key = article.url ? normalizedUrl(new URL(article.url)) : "text:" + article.id;
   const { title, archived, progress, minutes } = article;
-  const remaining = reading ? remainingMinutes(reading.html, progress.paragraph) : null;
-  const status = reader ? "ready" : "failed";
+  const remaining = reading ? remainingMinutes(reading.html, progress.paragraph)
+    : progress.paragraph && article.remainingMinutes ? Math.min(article.remainingMinutes, minutes ?? article.remainingMinutes) : null;
+  const status = minutes ? "ready" : "failed";
   const guard = `? NOT IN (SELECT id FROM retiredArticles) AND ${unseen}`;
   if (!replace) {
     return [db.prepare(`
@@ -73,7 +77,7 @@ function writeArticle(
       version, minutes, reader, progress.paragraph, progress.version, remaining, article.id, opId)];
   }
 
-  const match = `id = ? AND normalizedUrl = ? AND archived = ? AND coalesce(startedAt, 0) = ?
+  const match = `url = '' AND id = ? AND normalizedUrl = ? AND archived = ? AND coalesce(startedAt, 0) = ?
     AND progressVersion = ? AND ${visibleStatus} = ?
     AND NOT EXISTS (SELECT 1 FROM articles WHERE id = ? AND id != ?) AND ${guard}`;
   const args = [replace.id, key, replace.archived, replace.contentVersion, replace.progress.version,
@@ -89,22 +93,27 @@ function writeArticle(
   ];
 }
 
-async function mergeMetadata(db: D1Database, { merge, archived, paragraph, opId }: z.infer<typeof metadata>, replay: D1PreparedStatement) {
+async function mergeMetadata(db: D1Database, request: z.infer<typeof metadata>, replay: D1PreparedStatement) {
+  const { merge, archived, paragraph, opId, title, minutes, remainingMinutes: estimate } = request;
   const { id, progress } = merge;
-  if (paragraph < progress.paragraph || (paragraph !== progress.paragraph && merge.status !== "ready")) return "invalid";
+  if (paragraph < progress.paragraph) return "invalid";
   const advance = paragraph > progress.paragraph;
   const reading = advance && await readArticle(db, id);
-  const match = `id = ? AND coalesce(startedAt, 0) = ? AND archived = ? AND paragraph = ?
+  const remaining = reading ? remainingMinutes(reading.html, paragraph)
+    : paragraph && estimate ? Math.min(estimate, merge.minutes ?? minutes ?? estimate) : null;
+  const match = `id = ? AND url = ? AND minutes IS ? AND coalesce(startedAt, 0) = ? AND archived = ? AND paragraph = ?
     AND progressVersion = ? AND ${visibleStatus} = ? AND ${unseen}`;
-  const args = [id, merge.contentVersion, merge.archived, progress.paragraph, progress.version,
+  const args = [id, merge.url, merge.minutes, merge.contentVersion, merge.archived, progress.paragraph, progress.version,
     Date.now() - attemptLifetime, merge.status, opId];
   const results = await db.batch<{ id: string }>([
     ...archived ? [removePriority(db, match).bind(id, ...args)] : [],
     db.prepare(`
-      UPDATE articles SET archived = ?, paragraph = ?, progressVersion = progressVersion + ?,
-        remainingMinutes = CASE WHEN ? THEN ? ELSE remainingMinutes END
+      UPDATE articles SET archived = ?1, paragraph = ?2, progressVersion = progressVersion + ?3,
+        title = CASE WHEN reader IS NULL AND title = '' THEN coalesce(?4, title) ELSE title END,
+        minutes = coalesce(minutes, ?5), status = CASE WHEN ?5 IS NOT NULL THEN 'ready' ELSE status END,
+        remainingMinutes = CASE WHEN ?3 THEN ?6 WHEN reader IS NULL THEN coalesce(remainingMinutes, ?6) ELSE remainingMinutes END
       WHERE ${match}
-    `).bind(archived, paragraph, Number(advance), advance, reading ? remainingMinutes(reading.html, paragraph) : null, ...args),
+    `).bind(archived, paragraph, Number(advance), title ?? null, minutes ?? null, remaining, ...args),
     db.prepare("INSERT INTO syncReceipts (opId, id) SELECT ?, ? WHERE changes() = 1").bind(opId, id),
     replay,
   ]);

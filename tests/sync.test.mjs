@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setup } from './harness.mjs'
 import { login } from './client.mjs'
-import { html, prepared, publisher, technical } from './publisher.mjs'
+import { assertLinksOnly, html, prepared, publisher, technical } from './publisher.mjs'
 
 const operation = (action, id, fields) => ({ opId: crypto.randomUUID(), action, id, ...fields })
 const save = url => operation('save', crypto.randomUUID(), { url, createdAt: 1_700_000_000_000 })
@@ -26,6 +26,57 @@ test('an offline save keeps its device identity and age when synchronized to ano
   assert.equal(article.createdAt, op.createdAt)
   assert.equal(article.url, op.url)
   assert.equal(article.upNext, null)
+})
+
+test('sync never fetches a device save and accepts only missing metadata for the live link', async t => {
+  const requests = []
+  const app = await setup(t, request => {
+    requests.push(request.url)
+    return new Response(null, { status: 404 })
+  })
+  const phone = await login(app)
+  const desktop = await login(app)
+  const op = save('https://publisher.test/reading')
+  const id = await sync(phone, op)
+  const [unprepared] = (await desktop.library()).articles
+  assert.equal(unprepared.linkOnly, true)
+  assert.equal(unprepared.status, 'failed')
+  const metadata = operation('metadata', id, {
+    title: 'Ż'.repeat(16_384), minutes: 25, paragraph: 0, remainingMinutes: null,
+  })
+  for (const fields of [
+    { title: 'x'.repeat(16_385) }, { minutes: 0 }, { minutes: 1e9 }, { minutes: 1.5 },
+    { paragraph: -1 }, { remainingMinutes: -1 }, { reading: '<p>Private</p>' },
+  ]) assert.equal((await phone.post('/api/sync', { ...metadata, ...fields })).status, 400)
+  assert.equal(await sync(phone, metadata), id)
+  const [article] = (await desktop.library()).articles
+  assert.equal(article.status, 'ready')
+  assert.equal(article.linkOnly, true)
+  assert.equal(article.minutes, 25)
+  assert.equal(article.title, metadata.title)
+  assert.equal(article.contentVersion, unprepared.contentVersion)
+  assert.equal((await desktop.get('/api/articles/' + id)).status, 404)
+  await sync(desktop, operation('archive', id))
+  assert.equal(await sync(phone, metadata), id)
+  assert.equal(await sync(phone, { ...metadata, opId: crypto.randomUUID(), title: 'Stale', minutes: 5 }), id)
+  assert.deepEqual((await desktop.library()).articles, [{ ...article, archived: true }])
+  await sync(desktop, operation('delete', id, { confirmed: true, archived: true }))
+  assert.equal(await sync(phone, { ...metadata, opId: crypto.randomUUID() }), id)
+  assert.deepEqual((await desktop.library()).articles, [])
+  assert.deepEqual(requests, [])
+})
+
+test('progress can arrive before metadata and a stale estimate cannot move the reader', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const id = await sync(owner, save('https://publisher.test/reading'))
+  const path = '/api/articles/' + id + '/progress'
+  assert.equal((await owner.post(path, { base: 0, paragraph: 20, remainingMinutes: 7 })).status, 200)
+  await sync(owner, operation('metadata', id, { title: 'Guide', minutes: 16, paragraph: 2, remainingMinutes: 15 }))
+  const [article] = (await owner.library()).articles
+  assert.deepEqual(article.progress, { paragraph: 20, version: 1 })
+  assert.equal(article.remainingMinutes, 7)
+  await assertLinksOnly(app)
 })
 
 test('concurrent saves share one identity and replay cannot undo a later archive', async t => {
@@ -148,4 +199,5 @@ test('replaying a failed retry makes no second request but a fresh retry can rec
   assert.equal((await prepared(phone, url)).status, 'failed')
   await sync(phone, operation('retry', id))
   assert.equal((await prepared(phone, url)).status, 'ready')
+  await assertLinksOnly(app)
 })

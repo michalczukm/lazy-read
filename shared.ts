@@ -9,8 +9,10 @@ export type Article = {
   progress: Progress
   createdAt: number
   contentVersion?: number
+  linkOnly?: boolean
   status: 'preparing' | 'ready' | 'failed'
   minutes: number | null
+  remainingMinutes?: number | null
 }
 
 export type Edit = {

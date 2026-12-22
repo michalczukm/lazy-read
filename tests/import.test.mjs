@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setup } from './harness.mjs'
 import { jsonPost, login } from './client.mjs'
-import { diagram, html, prepared, publisher, technical } from "./publisher.mjs"
+import { assertLinksOnly, diagram, html, prepared, publisher, technical } from './publisher.mjs'
 
 function item(url = '') {
   return {
@@ -74,7 +74,7 @@ test('retrying a text upload preserves a later archive or deletion and a new ope
   assert.deepEqual((await owner.library()).articles, [])
 })
 
-function illustrated(url = 'https://gone.test/guide') {
+function illustrated(url = '') {
   const body = item(url)
   const src = '/local-media/2'
   body.reading.images = [src]
@@ -83,7 +83,7 @@ function illustrated(url = 'https://gone.test/guide') {
   return body
 }
 
-test('illustrations stay private, text is sanitized, and a vanished publisher is never contacted', async t => {
+test('illustrated pasted notes remain private and sanitized', async t => {
   const requests = []
   const app = await setup(t, request => {
     requests.push(request.url)
@@ -107,7 +107,7 @@ test('illustrations stay private, text is sanitized, and a vanished publisher is
   assert.deepEqual(requests, [])
 })
 
-test('only a reviewed Cloud revision can be replaced, preserving its canonical ID and revoking old images', async t => {
+test('replacing a reviewed pasted note preserves its canonical ID and revokes old images', async t => {
   const app = await setup(t)
   const owner = await login(app)
   const original = illustrated()
@@ -116,7 +116,8 @@ test('only a reviewed Cloud revision can be replaced, preserving its canonical I
   const [before] = (await owner.library()).articles
   const path = '/api/articles/' + id
   const [old] = (await (await owner.get(path)).json()).images
-  const local = illustrated('https://gone.test/guide?utm_source=ref#part')
+  const local = illustrated()
+  local.article.id = id
   local.reading.html += '<p>New text</p>'
   local.article.progress = { paragraph: 0, version: 0 }
   const transfer = replace => owner.post('/api/import', { ...local, replace })
@@ -146,6 +147,77 @@ test('only a reviewed Cloud revision can be replaced, preserving its canonical I
   assert.equal((await stale.json()).paragraph, 0)
 })
 
+test('a ready URL transfers just metadata, rejects Reader uploads and merges by reviewed revision', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const body = illustrated('https://gone.test/guide')
+  const { id } = body.article
+  body.article.minutes = 12
+  body.article.remainingMinutes = 11
+  assert.equal((await owner.post('/api/import', body)).status, 400)
+  body.reading = null
+  assert.equal((await owner.post('/api/import', body)).status, 400)
+  body.images = {}
+  await upload(owner, body)
+  await upload(owner, body)
+  const [merge] = (await owner.library()).articles
+  assert.partialDeepStrictEqual(merge, { ...body.article, linkOnly: true })
+  assert.equal((await owner.get('/api/articles/' + id)).status, 404)
+  const duplicate = { ...body, opId: crypto.randomUUID(), article: { ...body.article, id: crypto.randomUUID() } }
+  assert.equal((await owner.post('/api/import', duplicate)).status, 409)
+  const change = {
+    opId: crypto.randomUUID(), merge, paragraph: 2, archived: true,
+    remainingMinutes: 9, title: 'Other title', minutes: 25,
+  }
+  await upload(owner, change, id)
+  const [updated] = (await owner.library()).articles
+  assert.deepEqual(updated, {
+    ...merge, archived: true, remainingMinutes: 9, progress: { paragraph: 2, version: 4 },
+  })
+  assert.equal((await owner.post('/api/import', { ...change, opId: crypto.randomUUID() })).status, 409)
+  await assertLinksOnly(app)
+})
+
+test('a prepared device can supply missing title, time and progress on an existing link', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const url = 'https://gone.test/example'
+  await owner.post('/api/articles', { url })
+  const merge = await prepared(owner, url)
+  assert.equal(merge.status, 'failed')
+  const body = {
+    opId: crypto.randomUUID(), merge, paragraph: 5, archived: false,
+    title: 'A device title', minutes: 14, remainingMinutes: 8,
+  }
+  await upload(owner, body, merge.id)
+  assert.deepEqual((await owner.library()).articles, [{
+    ...merge, status: 'ready', title: body.title, minutes: 14, remainingMinutes: 8, progress: { paragraph: 5, version: 1 },
+  }])
+  await assertLinksOnly(app)
+})
+
+test('a transfer cannot displace the only surviving Cloud copy, even with a reviewed replacement', async t => {
+  const app = await setup(t, publisher(() => new Response(null, { status: 410 })))
+  const owner = await login(app)
+  const url = 'https://gone.test/guide'
+  const { article, id, path } = await app.seedLegacy(url)
+  const local = illustrated(url + '?utm_source=safari')
+  for (const payload of [local, { ...local, reading: null, images: {} }]) {
+    assert.equal((await owner.post('/api/import', { ...payload, replace: article })).status, 400)
+  }
+  const merge = {
+    opId: crypto.randomUUID(), merge: article, archived: true, paragraph: 1,
+    title: 'Replacement', minutes: 12, remainingMinutes: 5,
+  }
+  await upload(owner, merge, id)
+  const [stored] = (await owner.library()).articles
+  assert.deepEqual(stored, { ...article, archived: true, progress: { paragraph: 1, version: 1 }, remainingMinutes: 1 })
+  const reading = await (await owner.get('/api/articles/' + id)).json()
+  assert.match(reading.html, /Early summer/)
+  assert.deepEqual(reading.images, [path])
+  assert.deepEqual(Buffer.from(await (await owner.get(path)).arrayBuffer()), diagram)
+})
+
 test('an unfinished link transfers as unavailable until the owner retries', async t => {
   const app = await setup(t, publisher(() => html(technical)))
   const owner = await login(app)
@@ -159,6 +231,7 @@ test('an unfinished link transfers as unavailable until the owner retries', asyn
   assert.equal((await owner.get('/api/articles/' + unavailable.id)).status, 404)
   assert.equal((await owner.post('/api/articles/' + unavailable.id + '/retry')).status, 200)
   assert.equal((await prepared(owner, body.article.url)).status, 'ready')
+  await assertLinksOnly(app)
 })
 
 test('Up next must still match the approved version, including changes from archived replacements', async t => {
@@ -225,6 +298,7 @@ test('concurrent replacements publish one reviewed revision and leave only its i
   const [replace] = (await owner.library()).articles
   const attempts = ['Monday', 'Tuesday'].map(day => {
     const body = illustrated()
+    body.article.id = replace.id
     body.reading.html += '<p>' + day + '</p>'
     return { ...body, replace }
   })

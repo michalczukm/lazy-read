@@ -18,7 +18,7 @@ export async function cleanupImages({ DB: db, MEDIA }: Env) {
 
 export async function readImage(env: Env, key: string) {
   const [id, startedAt] = key.split("/");
-  const ready = await env.DB.prepare("SELECT id FROM articles WHERE id = ? AND startedAt = ? AND status = 'ready'")
+  const ready = await env.DB.prepare("SELECT id FROM articles WHERE id = ? AND startedAt = ? AND status = 'ready' AND reader IS NOT NULL")
     .bind(id, startedAt).first();
   if (!ready) return null;
   const image = await env.MEDIA.get(key);
