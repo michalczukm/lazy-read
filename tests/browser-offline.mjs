@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { browser, click, evaluate, signIn, see } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
-import { html, illustrated, illustration, page, prepared, publisher } from './publisher.mjs'
+import { html, illustration, page, prepared, publisher } from './publisher.mjs'
 
 async function online(state) {
   const reported = await evaluate('navigator.onLine')
@@ -15,7 +15,7 @@ const app = await serve(publisher(url => {
   if (url.pathname === '/city') return html(page('A weekend in Łódź',
     Array.from({ length: 60 }, (_, i) =>
       `<p>Stop ${i + 1}. The last tram carried us back to the city centre just before midnight.</p>`).join('')))
-  if (url.pathname === '/second') return html(illustrated.replaceAll('Seasons in the valley', 'The second valley'))
+  if (url.pathname === '/second') return new Response(null, { status: 410 })
   return illustration(url)
 }))
 
@@ -73,7 +73,7 @@ try {
 
   await click('Inbox')
   await owner.post('/api/organize', { action: 'restore', id: city })
-  const second = await add('/second')
+  const { id: second } = await app.seedLegacy('https://publisher.test/second', 'The second valley')
   await browser('network', 'route', '**/api/articles/' + second, '--abort')
   await online(true)
   await see('The second valley')

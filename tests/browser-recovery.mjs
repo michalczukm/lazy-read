@@ -30,7 +30,8 @@ try {
   assert.match(await browser('get', 'text', 'main'), /Inbox/)
 
   await respondOnce('/api/media/', "new Response('truncated', { headers: { 'Content-Type': 'image/png' } })")
-  await save('https://publisher.test/reading')
+  await app.seedLegacy('https://publisher.test/reading')
+  await evaluate("window.dispatchEvent(new Event('online'))")
   await browser('wait', '--fn', '/Text only|Available offline/.test(document.body.innerText)')
   assert.match(await browser('get', 'text', 'main'), /Text only/)
   await click('Refresh')

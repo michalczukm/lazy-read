@@ -23,6 +23,8 @@ try {
   assert.deepEqual((await owner.library()).articles, [])
   await browser('set', 'offline', 'off')
   await browser('wait', '--fn', '/Seasons in the valley|Could not sync/.test(document.body.innerText)')
+  await browser('wait', '--fn', `fetch('/api/library').then(r => r.json()).then(data =>
+    data.articles[0]?.title === "Seasons in the valley")`)
   const { articles } = await owner.library()
   assert.deepEqual(articles.map(a => a.title), ['Seasons in the valley', 'Quotations'])
   const copy = await (await owner.get('/api/articles/' + articles[1].id)).json()
