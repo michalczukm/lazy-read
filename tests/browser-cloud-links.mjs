@@ -19,6 +19,13 @@ try {
   await signIn(app.password)
   await see('Your inbox is empty')
   await evaluate(`(() => {
+    document.addEventListener('visibilitychange', event => event.stopImmediatePropagation(), true)
+    window.addEventListener('storage', event => event.stopImmediatePropagation(), true)
+    window.confirm = message => { window.prompted = message; return false }
+  })()`)
+  await browser('tab', 'new', app.url)
+  await see('Your inbox is empty')
+  await evaluate(`(() => {
     const send = window.fetch
     const blocked = new Promise(resolve => { window.release = resolve })
     window.fetch = async (...args) => {
@@ -42,6 +49,13 @@ try {
   await click('First edition')
   await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
   await click('Back')
+
+  await browser('tab', 'close')
+  await see('Your inbox is empty')
+  await click('Sign out')
+  await browser('wait', '--fn', 'window.prompted?.includes("remove downloads")')
+  await browser('reload')
+  await see('Available offline')
 
   const second = app.url.replace('127.0.0.1', 'localhost')
   await browser('open', second)

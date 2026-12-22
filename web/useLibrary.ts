@@ -4,7 +4,7 @@ import { canSync, expired, finishSignOut, isLocal, locked, session } from './ses
 import { ApiError } from './api'
 import { forgetLibrary, savedLibrary, syncCopies, type Availability } from './offline'
 import { forgetPositions } from './progress'
-import { pending, prepareNext, syncCloud } from './library'
+import { prepareNext, syncCloud } from './library'
 import { shellReady } from './register'
 
 export function useLibrary() {
@@ -18,12 +18,16 @@ export function useLibrary() {
   async function signOut() {
     try {
       const started = session()
-      const warning = 'You have unsynced changes. Sync before signing out to keep them.'
-      if (await pending()) return setError(warning)
-      if (started !== session()) return
-      if (library?.articles.some(a => a.linkOnly && a.status === 'ready') &&
-        !window.confirm('Sign out and remove downloads from this device? Cloud keeps the links. If a page disappears, only a backup or another device can restore its text and images.')) return
-      if (!await forgetLibrary()) return setError(warning)
+      let cleared = await forgetLibrary()
+      if (cleared === 'confirm') {
+        if (!window.confirm('Sign out and remove downloads from this device? Cloud keeps the links. Back up your downloads first in case a page disappears.')) return
+        if (started !== session()) return
+        cleared = await forgetLibrary(true)
+      }
+      if (!cleared) {
+        setError('You have unsynced changes. Sync before signing out to keep them.')
+        return
+      }
       localStorage.setItem('session', 'logout')
       localStorage.removeItem('cloudUntil')
       forgetPositions()

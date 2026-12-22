@@ -24,7 +24,9 @@ async function order(...expected) {
 async function openWinter() {
   const button = '[aria-label="Winter"]:enabled'
   await browser('wait', button)
-  await browser('scrollintoview', button)
+  await evaluate(`document.querySelector('${button}').scrollIntoView({ block: 'center', behavior: 'instant' })`)
+  // Chromium can suppress the click from a tap during the previous swipe’s fling.
+  await browser('wait', '650')
   await browser('tap', button)
   await browser('wait', '.prose p')
 }

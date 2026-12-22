@@ -119,12 +119,13 @@ export async function replaceLibrary(
   forgetPositions()
 }
 
-export async function forgetLibrary() {
+export async function forgetLibrary(confirmed = false) {
   const started = session()
   const tx = (await storage).transaction(['library', 'copies'], 'readwrite')
   const library = tx.objectStore('library')
   const current = normalize(await library.get('owner'))
   if (started !== session() || locked() || isLocal() || current.outbox.length || pendingProgress()) return false
+  if (!confirmed && current.articles.some(a => a.url && a.status === 'ready')) return 'confirm'
   await Promise.all([library.clear(), tx.objectStore('copies').clear(), tx.done])
   return true
 }
