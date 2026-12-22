@@ -2,16 +2,20 @@ import assert from 'node:assert/strict'
 import { browser, click, evaluate, save, saveText, see } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
-import { html, illustration, page, prepared, publisher } from './publisher.mjs'
+import { assertLinksOnly, html, illustrated, illustration, page, prepared, publisher } from './publisher.mjs'
 
-let app = await serve(publisher(illustration))
+const requests = []
+let app = await serve(publisher(url => {
+  requests.push(url.pathname)
+  return new Response(null, { status: 404 })
+}))
 
 async function loseResponse() {
   await evaluate(`(() => {
     const send = window.fetch
     window.fetch = async (...args) => {
       const result = await send(...args)
-      if (args[0] === '/api/import' && JSON.parse(args[1].body).article.title === 'Early snow') {
+      if (args[0] === '/api/import' && JSON.parse(args[1].body).article?.title === 'Early snow') {
         window.fetch = send
         throw new Error('Lost response')
       }
@@ -82,9 +86,7 @@ try {
   assert.ok(reading.html.startsWith('<p>Early snow</p><p>Read &lt;b&gt;this&lt;/b&gt; before winter.</p>'))
   assert.equal(reading.progress.paragraph, 12)
   await owner.post('/api/shortcut/key')
-  const url = 'https://publisher.test/reading'
-  await owner.post('/api/articles', { url })
-  const photo = await prepared(owner, url)
+  const photo = await app.seedLegacy('https://publisher.test/gone')
   await owner.post('/api/organize', { action: 'archive', id: photo.id })
   await browser('network', 'route', '**/api/media/**', '--abort')
   assert.match(await browser('snapshot', '-i'), /Stop syncing on this device/)
@@ -109,6 +111,7 @@ try {
   await click('Archive')
   await click('Seasons in the valley')
   await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
+  assert.deepEqual(requests, [])
   await browser('set', 'offline', 'off')
   await click('Back')
   await click('Inbox')
@@ -148,16 +151,19 @@ try {
 }
 
 let changed = false
-let requests = 0
+let gone = false
 app = await serve(publisher(url => {
-  requests++
+  requests.push(url.pathname)
+  if (url.pathname === '/cloud') return html(page('Cloud only', '<p>The river is quiet today.</p>'))
+  if (gone) return new Response(null, { status: 404 })
+  if (url.pathname === '/new') return html(illustrated.replaceAll('Seasons in the valley', 'Fresh snow'))
   if (url.pathname === '/reading' && !changed) return html(page('Winter', '<p>Snow fell last night in the valley.</p>'))
   if (url.pathname === '/notes') return html(page('Travel notes', '<p>The road winds down the hill.</p>'))
   if (url.pathname === '/trail') {
-    const trail = page('Trail', '<p>The longest trail is open.</p>')
+    const trail = page('Trail', Array.from({ length: 60 }, (_, i) =>
+      '<p>Day ' + i + '. The longest trail is open.</p>').join(''))
     return html(changed ? trail.replace('Jo Smith', 'Anna Nowak').replace('lang="en"', 'lang="pl"') : trail)
   }
-  if (url.pathname === '/cloud') return html(page('Cloud only', '<p>The river is quiet today.</p>'))
   return illustration(url)
 }))
 try {
@@ -177,29 +183,43 @@ try {
   await browser('wait', '[aria-label=Local]')
   await click('Local')
   await browser('wait', 'input[type=url]')
-  for (const [path, title] of [['reading?utm_source=news#first', 'Seasons in the valley'], ['notes', 'Travel notes'], ['trail', 'Trail']]) {
+  for (const [path, title] of [
+    ['reading?utm_source=news#first', 'Seasons in the valley'], ['notes', 'Travel notes'], ['trail', 'Trail'], ['new', 'Fresh snow'],
+  ]) {
     await save(url(path))
     await see(title)
     await click('Actions for ' + title)
     await click(path === 'notes' ? 'Archive article' : 'Add to Up next')
     await browser('wait', '--fn', '!document.querySelector("dialog")')
   }
-  const fetched = requests
+  await click('Trail')
+  await browser('wait', 'article .prose p')
+  await evaluate('document.fonts.ready.then(() => true)')
+  await evaluate('scrollBy(0, document.querySelectorAll(".prose p")[11].getBoundingClientRect().top - 70)')
+  await browser('wait', 'nav.tucked')
+  await browser('reload')
+  await see('Fresh snow')
+  gone = true
+  requests.length = 0
+  await evaluate(`(() => {
+    const send = window.fetch
+    window.imports = []
+    window.fetch = (...args) => {
+      if (args[0] === '/api/import') window.imports.push(JSON.parse(args[1].body))
+      return send(...args)
+    }
+  })()`)
   await click('Settings')
   await preview()
   await see('Transfer preview')
-  assert.match(await browser('get', 'text', 'dialog'), /3 on this device · 4 in Cloud/)
-  assert.match(await browser('get', 'text', 'dialog'), /0 to add to Cloud · 3 matches/)
-  assert.equal(await browser('get', 'count', 'dialog fieldset'), '3')
-  const labels = await evaluate(`[...document.querySelectorAll('fieldset label')].filter(el => el.innerText.includes('Trail')).map(el => el.innerText)`)
-  assert.match(labels[0], /Anna Nowak.*pl/s)
-  assert.match(labels[1], /Jo Smith.*en/s)
+  assert.match(await browser('get', 'text', 'dialog'), /4 on this device · 4 in Cloud/)
+  assert.match(await browser('get', 'text', 'dialog'), /1 to add to Cloud · 3 matches/)
+  assert.equal(await browser('get', 'count', 'dialog fieldset'), '1')
+  assert.match(await browser('get', 'text', 'dialog fieldset'), /Different location.*Travel notes/s)
   assert.equal(await evaluate('document.querySelector("dialog button[type=submit]").disabled'), true)
   async function resolve() {
-    for (const index of [1, 2, 3]) {
-      await browser('focus', `fieldset:nth-of-type(${index}) input[value=device]`)
-      await browser('press', 'Space')
-    }
+    await browser('focus', 'fieldset input[value=device]')
+    await browser('press', 'Space')
     await browser('focus', 'dialog button[type=submit]:enabled')
     await browser('press', 'Enter')
   }
@@ -214,42 +234,57 @@ try {
   await resolve()
   await see('Cloud library')
   const { articles } = await owner.library()
-  assert.equal(articles.length, 4)
+  assert.equal(articles.length, 5)
   assert.deepEqual(articles.filter(a => a.upNext !== null).sort((a, b) => a.upNext - b.upNext).map(a => a.title),
-    ['Seasons in the valley', 'Trail', 'Cloud only'])
+    ['Winter', 'Trail', 'Fresh snow', 'Cloud only'])
   const reading = articles.find(a => a.id === cloud.reading.id)
-  assert.equal(reading.progress.paragraph, 0)
-  assert.equal(reading.title, 'Seasons in the valley')
+  assert.equal(reading.progress.paragraph, 1)
   const notes = articles.find(a => a.id === cloud.notes.id)
   assert.equal(notes.archived, true)
   assert.equal(notes.progress.paragraph, 1)
   assert.equal(notes.contentVersion, cloud.notes.contentVersion)
-  const trail = await (await owner.get('/api/articles/' + cloud.trail.id)).json()
-  assert.equal(trail.byline, 'Anna Nowak')
-  assert.equal(trail.language, 'pl')
-  const copy = await (await owner.get('/api/articles/' + reading.id)).json()
-  assert.equal(copy.images.length, 1)
-  assert.equal((await owner.get(copy.images[0])).status, 200)
-  assert.equal(requests, fetched)
+  const trail = articles.find(a => a.id === cloud.trail.id)
+  assert.equal(trail.progress.paragraph, 12)
+  const imports = await evaluate('window.imports')
+  assert.equal(imports.length, 3)
+  const added = imports.find(body => body.article)
+  assert.equal(added.article.url, url('new'))
+  assert.equal(added.reading, null)
+  assert.deepEqual(added.images, {})
+  assert.ok(imports.find(body => body.merge?.id === trail.id).remainingMinutes > 0)
+  assert.doesNotMatch(JSON.stringify(imports), /replace|html|byline|local-media|valley.png|Early summer|longest trail/)
+  assert.ok(articles.every(article => article.linkOnly))
+  await assertLinksOnly(app)
+  for (const article of articles) assert.equal((await owner.get('/api/articles/' + article.id)).status, 404)
   await click('Close settings')
-  await click('Seasons in the valley')
-  await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
-  const replace = await owner.post('/api/import', {
-    opId: crypto.randomUUID(), replace: reading, article: { ...reading, title: 'Revised article' },
-    reading: { ...copy, progress: undefined, images: [], html: '<p>The valley has changed.</p>' }, images: {},
-  })
-  assert.equal(replace.status, 200)
-  await evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-  await see('Revised article')
-  await browser('wait', 'article .prose p')
-  assert.match(await browser('get', 'text', 'article'), /The valley has changed/)
+  await browser('wait', '--fn', '(document.body.innerText.match(/Available offline/g) ?? []).length === 4')
+  assert.deepEqual(requests, ['/cloud'])
+  assert.equal(await browser('get', 'attr', `[id="${reading.id}"]`, 'aria-label'), 'Seasons in the valley')
+  await click('Settings')
+  await click('Stop syncing on this device')
+  await evaluate(`localStorage.setItem('position:${reading.id}', JSON.stringify({
+    pending: true, paragraph: 2, version: ${reading.progress.version}, remainingMinutes: 1
+  }))`)
+  await click('Keep local copy')
+  await see('Local library')
+  const synced = (await owner.library()).articles.find(article => article.id === reading.id)
+  assert.equal(synced.progress.paragraph, 2)
+  assert.equal(synced.remainingMinutes, 1)
+  await click('Close settings')
   await browser('set', 'offline', 'on')
-  await click('Back')
   await browser('reload')
-  await see('Revised article')
-  await click('Revised article')
-  await see('The valley has changed')
-  console.log('Transfer conflicts, progress, illustrations, Up next and changed copies passed.')
+  await see('Fresh snow')
+  for (const title of ['Seasons in the valley', 'Fresh snow']) {
+    await click(title)
+    await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
+    await see('Early summer')
+    await click('Back')
+  }
+  await click('Trail')
+  await browser('wait', '--fn', 'Math.abs(document.querySelectorAll(".prose p")[11]?.getBoundingClientRect().top - 80) < 1')
+  assert.match(await browser('get', 'text', 'article'), /Anna Nowak/)
+  assert.equal(await browser('get', 'attr', 'article', 'lang'), 'pl')
+  console.log('Link transfers preserve device copies, illustrations, reading progress and Up next after the publisher disappears.')
 } finally {
   await browser('close')
   await app.close()

@@ -96,7 +96,8 @@ function Connect({ refresh }: Props) {
             })}
           </fieldset>
         ))}
-        <p>Merge both libraries and sync future changes. Your Up next order comes first.</p>
+        <p>Cloud syncs links, reading progress and pasted text. Web articles and images stay on this device.</p>
+        <p>Your Up next order comes first.</p>
       </> : !signedIn.current && <>
         <p>Sign in to preview your Cloud library. Nothing uploads until you confirm.</p>
         <label className="lazy-label" htmlFor="transfer-password">Password</label>
@@ -139,7 +140,7 @@ function Disconnect({ refresh }: Props) {
   )
   return (
     <div className="lazy-field-group">
-      <p>Sync one last time and keep the complete library here. Future changes will stay on this device.</p>
+      <p>Sync one last time and keep your links, downloads and pasted text here. Future changes will stay on this device.</p>
       <p>Your Cloud library, MCP clients and Shortcut will stay active.</p>
       {error && <p className="lazy-error" role="alert">{error}</p>}
       <button className="lazy-button lazy-button--primary" disabled={!canSync() || busy} onClick={stop}>
