@@ -4,6 +4,10 @@ An iPhone-first reader for public articles and pasted text. Start with **Local**
 
 [Reader guide](docs/reader.md) · [Local storage and import research](docs/research/local-first.md)
 
+| Choose a library | Pick what to read next | Read in dark mode |
+| :---: | :---: | :---: |
+| ![Setup offers Local and Cloud libraries with an option for assisted import](docs/screenshots/library.png) | ![Offline Inbox with Winter in Up next and two recently saved articles](docs/screenshots/inbox.png) | ![Winter open in the dark reader with text controls and an Archive article button](docs/screenshots/reader.png) |
+
 ## Run locally
 
 Use Node.js 24.22 or later in the 24.x line and pnpm 11.8.0. The project includes the Cloudflare CLI, Vite, React and a pinned [lazy-theme](https://github.com/michalczukm/lazy-theme) with local fonts. Local development needs no Cloudflare login.
