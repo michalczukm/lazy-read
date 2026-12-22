@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { setup } from './harness.mjs'
-import { login } from './client.mjs'
+import { jsonPost, login } from './client.mjs'
 import { assertLinksOnly, assist, diagram, html, illustration, page, prepared, publisher } from './publisher.mjs'
 
 const url = 'https://publisher.test/reading'
@@ -23,8 +23,8 @@ test('legacy Reader text and images stay private and recoverable after the publi
   const app = await setup(t, publisher(() => new Response(null, { status: 410 })))
   const { id, path, article } = await app.seedLegacy(url)
   const owner = await login(app)
-  const original = await owner.library()
-  assert.deepEqual(original.articles, [article])
+  assert.equal((await app.request('/api/assist', jsonPost({ url }))).status, 422)
+  assert.deepEqual((await owner.library()).articles, [article])
   const action = { id, opId: crypto.randomUUID(), action: 'metadata', title: 'Other', minutes: 3, paragraph: 0, remainingMinutes: null }
   assert.equal((await owner.post('/api/sync', action)).status, 200)
   assert.equal((await owner.post('/api/articles', { url })).status, 200)

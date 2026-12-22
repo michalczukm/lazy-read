@@ -13,7 +13,7 @@ export async function saveProgress(db: D1Database, id: string, body: Record<stri
   const html = paragraph ? await db.prepare(`
     SELECT json_extract(reader, '$.html') AS html FROM articles WHERE id = ? AND status = 'ready'
   `).bind(id).first<string>("html") : null;
-  const remaining = html ? remainingMinutes(html, paragraph) : paragraph && estimate || null;
+  const remaining = html ? remainingMinutes(html, paragraph) : paragraph ? estimate ?? null : null;
   const [, result] = await db.batch<Progress>([
     db.prepare(`
       UPDATE articles SET paragraph = ?1, progressVersion = progressVersion + 1,

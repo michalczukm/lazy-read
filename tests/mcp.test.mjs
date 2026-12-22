@@ -267,7 +267,7 @@ test('a legacy estimate includes the saved block and counts nested text once, ke
   const url = 'https://publisher.test/secret'
   const { id } = await app.seedLegacy(url, 'Long read',
     '<p>' + 'sunlight '.repeat(4400) + '</p><blockquote><p>' + 'moonlight '.repeat(880) +
-    '</p></blockquote><p>' + 'starlight '.repeat(220) + '</p>')
+    '</p></blockquote><p>' + 'starlight '.repeat(215) + '</p>')
   await app.db.prepare('UPDATE articles SET minutes = 25 WHERE id = ?').bind(id).run()
   const suggest = async maxMinutes => {
     const result = await client.callTool({ name: 'list_queue', arguments: { maxMinutes, limit: 1 } })

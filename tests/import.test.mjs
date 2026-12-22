@@ -196,6 +196,22 @@ test('a prepared device can supply missing title, time and progress on an existi
   await assertLinksOnly(app)
 })
 
+test('a late total time bounds an earlier estimate even when the paragraph is unchanged', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const article = item('https://gone.test/guide').article
+  article.status = 'failed'
+  article.minutes = null
+  article.remainingMinutes = 12
+  await upload(owner, { opId: crypto.randomUUID(), article, reading: null, images: {} })
+  const [merge] = (await owner.library()).articles
+  await upload(owner, {
+    opId: crypto.randomUUID(), merge, paragraph: merge.progress.paragraph, archived: false,
+    title: 'Guide', minutes: 5, remainingMinutes: 5,
+  }, article.id)
+  assert.equal((await owner.library()).articles[0].remainingMinutes, 5)
+})
+
 test('a transfer cannot displace the only surviving Cloud copy, even with a reviewed replacement', async t => {
   const app = await setup(t, publisher(() => new Response(null, { status: 410 })))
   const owner = await login(app)
