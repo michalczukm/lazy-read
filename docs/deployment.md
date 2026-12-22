@@ -18,9 +18,25 @@ Review logging and tracing for `POST /api/assist`. This public, rate-limited end
 
 Apply pending D1 migrations in order before publishing the Worker. [0013](../migrations/0013_sync.sql) preserves existing order, initializes an empty Up next list and adds sync receipts and deleted article IDs. [0015](../migrations/0015_mcp.sql) adds time remaining and the MCP permission to edit Up next. Existing connections keep that permission off.
 
-## First deployment
+## First deployment from the Cloudflare dashboard
 
-1. Authenticate with `pnpm exec cf auth login --no-browser` on a headless machine. Check the target account with `pnpm exec cf auth whoami`. The deployment needs write access to Workers scripts, D1, R2 and Workers KV. Stop if the target account or an existing resource belongs to another project.
+Use one Cloudflare account for all resources. If you already deployed the reader, skip to [GitHub Actions](#production-deployments-with-github-actions).
+
+1. In [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages), create and deploy a **Hello World** Worker named `lazy-read`. Use a fresh Worker with a `workers.dev` address. Leave Git integration off.
+2. Create the resources below. Keep the bucket private and use a dedicated KV namespace for OAuth. In the Worker’s **Bindings** tab, choose **Add binding** for each row.
+
+| Resource | Resource name | Binding name |
+| --- | --- | --- |
+| D1 database | `lazy-read` | `DB` |
+| R2 bucket | `lazy-read-media` | `MEDIA` |
+| Workers KV namespace | `lazy-read-oauth` | `OAUTH_KV` |
+
+3. Open **Settings → Variables and Secrets → Add**. Choose **Secret**, name it `OWNER_PASSWORD` and enter a unique password from your password manager. Select **Deploy**.
+4. [Configure GitHub Actions](#production-deployments-with-github-actions). The workflow creates the D1 tables and deploys the reader. The Worker configuration supplies the rate limiter.
+
+## Alternative first deployment with the CLI
+
+1. Authenticate with `pnpm exec cf auth login --no-browser` on a headless machine. Check the target account with `pnpm exec cf auth whoami`. Creating a Worker requires the [Workers Admin role](https://developers.cloudflare.com/workers/authorization/workers/) at the product level. Initial setup also needs write access to D1, R2 and Workers KV. Stop if the target account or an existing resource belongs to another project.
 2. Keep the production password in a password manager. Create a private JSON file outside the checkout, for example `~/.config/lazy-read/production.json`, with mode 0600. Set the single property `OWNER_PASSWORD` to a unique, randomly generated value. Keep the parent directory private and avoid reusing any development credentials.
 3. For an empty account namespace, create the dedicated database and private media bucket once. The hints below request Western Europe. They do not enforce a data jurisdiction.
 
@@ -38,6 +54,21 @@ pnpm exec cf deploy --prebuilt --secrets-file "$HOME/.config/lazy-read/productio
 ```
 
 5. Cloudflare provisions the OAuth KV namespace for this Worker. Confirm that the Worker uses the intended D1, private R2 and dedicated OAuth bindings. Leave public bucket access off. Keep the same HTTPS origin for the PWA, Shortcut and MCP connections. The app shell, login and OAuth discovery endpoints are reachable by visitors. Only an authenticated owner can read the library or approve a connection.
+
+## Production deployments with GitHub Actions
+
+Add two [Actions repository secrets](https://github.com/michalczukm/lazy-read/settings/secrets/actions).
+
+| Secret | Value |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | The account that owns the `lazy-read` Worker and its storage |
+| `CLOUDFLARE_API_TOKEN` | A [Cloudflare API token](https://developers.cloudflare.com/cf/ci/) with the [Editor role](https://developers.cloudflare.com/workers/authorization/workers/#bindings) for the existing `lazy-read` Worker and D1 edit access in that account |
+
+Push to `main` or select **Run workflow** on the [CI page](https://github.com/michalczukm/lazy-read/actions/workflows/ci.yml) and choose `main`. If Cloudflare reports a conflict with the dashboard starter, confirm that `lazy-read` is still the disposable Hello World Worker. Run the workflow manually with **Replace the dashboard starter** checked. This passes `--force`, which can overwrite remote settings and replace an active traffic split. Leave it unchecked for an existing reader.
+
+[CI](../.github/workflows/ci.yml) runs `pnpm verify` and a Cloudflare dry run. Pull requests stop there. Only the deployment step on `main` receives the secrets. It skips superseded commits, looks up the D1 database named in the build, applies pending migrations, checks that none remain and publishes the same build. Cloudflare retains the existing `OWNER_PASSWORD`.
+
+Inspect migrations before merging. If a release fails, fix the cause and rerun the latest `main` workflow. A failed deploy can leave migrations applied.
 
 ## Release checks
 
