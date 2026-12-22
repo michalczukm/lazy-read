@@ -5,8 +5,8 @@ import {
   download, matchesSnapshot, replaceLibrary, savedLibrary, snapshot, syncCopies, updateLibrary,
   type Copy, type Snapshot,
 } from './offline'
-import { pending, syncCloud } from './library'
-import { pendingProgress, forgetPositions } from './progress'
+import { deviceArticle, pending, syncCloud } from './library'
+import { forgetPositions, pendingProgress, remainingMinutes } from './progress'
 import { canSync, isLocal, session } from './session'
 import { shellReady } from './register'
 
@@ -43,7 +43,7 @@ async function equal(a?: Copy, b?: Copy) {
 }
 
 async function cloudCopy(article: Article, active: () => boolean) {
-  if (article.status !== 'ready') return
+  if (article.linkOnly || article.status !== 'ready') return
   const copy = await download(article.id, active)
   if (!copy || !copy.reading.images.every(path => copy.images[path])) {
     throw new ApiError('Download incomplete. Check your connection and try again.', 503)
@@ -87,8 +87,8 @@ export async function preview() {
     const remote = existing.get(device.url ? key(device) : id)
     const deleted = !remote && id !== device.id
     const copy = local.copies[device.id]
-    const other = remote && await cloudCopy(remote, isLocal)
-    const changed = !!remote && (device.title !== remote.title || !await equal(copy, other))
+    const other = remote && !device.url ? await cloudCopy(remote, isLocal) : undefined
+    const changed = !!remote && !device.url && (device.title !== remote.title || !await equal(copy, other))
     const conflict = deleted || (!!remote && (changed || device.archived !== remote.archived))
     items.push({ device, remote, copy, other, conflict, changed, deleted, id, opId: crypto.randomUUID() })
   }
@@ -118,14 +118,16 @@ function resolve(item: Preview['items'][number], choices: Choices) {
   check(!conflict || choices[device.id])
   const keepCloud = !!remote && (!conflict || choices[device.id] === 'cloud')
   const selected = keepCloud ? remote : device
-  const copy = keepCloud ? item.other : item.copy
+  const copy = keepCloud && !device.url ? item.other : item.copy
   let progress = selected.progress
   if (remote && !changed) {
     progress = device.progress.paragraph > remote.progress.paragraph ? device.progress : remote.progress
   }
   const article = { ...selected, id: item.id, progress }
-  const upload = !remote || !keepCloud || progress.paragraph !== remote.progress.paragraph
-  return { ...item, id: remote?.id ?? item.id, article, copy, upload }
+  const metadata = remote?.linkOnly && (!remote.title || !remote.minutes) && device.minutes
+    ? { title: device.title, minutes: device.minutes } : undefined
+  const upload = !remote || !keepCloud || progress.paragraph !== remote.progress.paragraph || !!metadata
+  return { ...item, id: remote?.id ?? item.id, article, copy, metadata, upload }
 }
 
 export async function transfer(plan: Preview, choices: Choices, active: () => boolean) {
@@ -137,11 +139,18 @@ export async function transfer(plan: Preview, choices: Choices, active: () => bo
   check((await api<Priorities>('priorities')).version === priorities.version)
   const current = await savedLibrary()
   check(active() && (current ? matchesSnapshot(current, local) : !local.revision))
-  for (const { id, article, remote, copy, opId, upload, changed } of items) {
+  for (const { id, article, remote, copy, opId, upload, changed, metadata } of items) {
     if (!upload) continue
-    const body = remote && !changed
-      ? { opId, merge: remote, archived: article.archived, paragraph: article.progress.paragraph }
-      : { opId, article, reading: copy?.reading ?? null, images: await encode(copy), replace: remote }
+    const { paragraph } = article.progress
+    const estimate = article.url && copy ? remainingMinutes(copy.reading.html, paragraph) : undefined
+    let body
+    if (remote && !changed) {
+      body = { opId, merge: remote, archived: article.archived, paragraph, remainingMinutes: estimate, ...metadata }
+    } else if (article.url) {
+      body = { opId, article: { ...article, remainingMinutes: estimate }, reading: null, images: {} }
+    } else {
+      body = { opId, article, reading: copy?.reading ?? null, images: await encode(copy), replace: remote }
+    }
     check(active())
     const saved = await api<{ id: string }>('import', body)
     check(saved.id === id)
@@ -155,23 +164,35 @@ export async function transfer(plan: Preview, choices: Choices, active: () => bo
   check(active())
   if (JSON.stringify(ids) !== JSON.stringify(remaining)) await api('priorities', { ids, version })
   const { articles, expiresAt } = await api<Library>('library')
-  const copies: Snapshot['copies'] = {}
+  const merged: Snapshot = { articles: [], copies: {} }
   const expected = new Map(items.map(item => [item.id, item]))
   for (const article of articles) {
     const item = expected.get(article.id)
-    const copy = await cloudCopy(article, active)
-    if (copy) copies[article.id] = copy
+    const reviewed = item?.remote?.contentVersion === article.contentVersion
+    const cached = article.url ? item?.copy : reviewed ? item?.other : undefined
+    const copy = cached ?? await cloudCopy(article, active)
+    if (copy) merged.copies[article.id] = copy
     if (item) {
-      check(key(article) === key(item.article) && article.title === item.article.title && article.archived === item.article.archived &&
-        article.progress.paragraph === item.article.progress.paragraph && await equal(copy, item.copy))
+      check(key(article) === key(item.article) && article.archived === item.article.archived &&
+        article.progress.paragraph === item.article.progress.paragraph)
+      if (!article.url) check(article.title === item.article.title && await equal(copy, item.copy))
+      else if (item.remote) check(reviewed)
+      else check(article.linkOnly && article.title === item.article.title)
       expected.delete(article.id)
     }
+    const previous = item?.device.status === 'ready' && !item.copy ? undefined : item?.device
+    merged.articles.push(deviceArticle(article, previous))
   }
   check(!expected.size && ids.every((id, i) => articles.some(a => a.id === id && a.upNext === i)))
   check(JSON.stringify((await api<Library>('library')).articles) === JSON.stringify(articles))
-  await replaceLibrary({ articles, copies }, expiresAt, device => {
+  await replaceLibrary(merged, expiresAt, device => {
     check(active() && !device.outbox.length && matchesSnapshot(device, local))
   })
+}
+
+function libraryState(articles: Article[]) {
+  // The final progress upload can update the time estimate after the device snapshot was stored.
+  return JSON.stringify(articles.map(({ remainingMinutes, ...article }) => article))
 }
 
 export async function disconnect() {
@@ -184,15 +205,16 @@ export async function disconnect() {
   await navigator.locks.request('lazy-read-sync', async () => {
     if (!active()) throw changed
     const state = await syncCopies(synced, true, active)
-    if (!state || synced.articles.some(a => a.status === 'preparing' || (a.status === 'ready' && state[a.id] !== 'complete')) ||
+    if (!state || synced.articles.some(a => a.status === 'ready' && state[a.id] !== 'complete') ||
       (!import.meta.env.DEV && !await shellReady())) throw incomplete
     const local = await snapshot()
     const cloud = await api<Library>('library')
-    if (!active() || await pending() || JSON.stringify(local.articles) !== JSON.stringify(cloud.articles)) throw changed
+    const articles = cloud.articles.map((article, i) => deviceArticle(article, local.articles[i]))
+    if (!active() || await pending() || libraryState(local.articles) !== libraryState(articles)) throw changed
     await api('logout', {})
     await updateLibrary(device => {
       if (started !== session() || device.outbox.length || pendingProgress() || !matchesSnapshot(device, local)) throw changed
-      device.articles = local.articles
+      device.articles = articles
       device.expiresAt = 0
     }, 'local')
     forgetPositions()
