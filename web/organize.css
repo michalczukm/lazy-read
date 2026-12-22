@@ -1,7 +1,47 @@
 .articles li {
+  position: relative;
+  touch-action: pan-y pinch-zoom;
+  transition: overflow var(--lazy-duration-state) step-end allow-discrete;
+  border-bottom: 1px solid var(--lazy-color-line);
+}
+.article-row {
   display: flex;
   align-items: center;
-  border-bottom: 1px solid var(--lazy-color-line);
+  transition: translate var(--lazy-duration-state) var(--lazy-ease-state);
+}
+.articles li:has([data-ready]) {
+  overflow: clip;
+  transition: none;
+}
+.articles [data-ready] + .article-row {
+  background: var(--lazy-color-bg);
+  transition: none;
+}
+.swipe-add,
+.swipe-delete {
+  position: absolute;
+  inset-block: 0;
+  overflow: clip;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.25rem;
+  font-size: var(--lazy-text-small);
+  font-weight: 600;
+  color: var(--swipe-color);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.swipe-add {
+  left: 0;
+  --swipe-color: var(--lazy-color-accent);
+}
+.swipe-delete {
+  right: 0;
+  --swipe-color: var(--lazy-color-error);
+}
+.articles [data-ready="true"] {
+  color: var(--lazy-color-bg);
+  background: var(--swipe-color);
 }
 .article-actions {
   width: min(22rem, 100% - 2rem);
