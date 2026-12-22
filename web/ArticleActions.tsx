@@ -13,14 +13,15 @@ type ActionsProps = {
   article: Article
   priorities: Article[]
   canMove: boolean
+  deleting?: boolean
   refresh: () => Promise<void>
   close: () => void
 }
 
-export function ArticleActions({ article, priorities, canMove, refresh, close }: ActionsProps) {
+export function ArticleActions({ article, priorities, canMove, deleting, refresh, close }: ActionsProps) {
   const index = priorities.findIndex(item => item.id === article.id)
   const dialog = useRef<HTMLDialogElement>(null)
-  const [confirming, setConfirming] = useState(false)
+  const [confirming, setConfirming] = useState(!!deleting)
   const cancel = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')

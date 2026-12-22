@@ -5,6 +5,7 @@ import type { Availability } from './offline'
 import type { Article } from '../shared'
 import { usePriorityDrag } from './usePriorityDrag'
 import { SaveArticle } from './SaveArticle'
+import { ArticleRow } from './ArticleRow'
 import { ArticleLink } from './ArticleLink'
 import { Reader } from './Reader'
 import { session } from './session'
@@ -53,9 +54,9 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
   const priorities = articles.filter(article => article.upNext !== null)
     .sort((a, b) => a.upNext! - b.upNext!)
   const recent = articles.filter(article => article.upNext === null)
-  const { drag, grip, error } = usePriorityDrag(refresh)
-  const [selection, select] = useState<string>()
-  const selected = library.find(article => article.id === selection)
+  const { drag, grip, move, error } = usePriorityDrag(refresh)
+  const [selection, select] = useState<{ id: string, deleting?: boolean }>()
+  const selected = library.find(article => article.id === selection?.id)
   const [reading, setReading] = useState(linkedArticle)
   const current = library.find(article => article.id === reading && article.status === 'ready')
   const previous = useRef<{ id: string, y: number }>(null)
@@ -91,13 +92,14 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
     return (
       <ol className="articles">
         {rows.map(article => (
-          <li key={article.id} data-id={article.id} className={
-            drag?.id === article.id ? 'dragging' : drag?.target?.before === article.id ? 'insert-before' : ''
-          }>
+          <ArticleRow key={article.id} id={article.id}
+            className={drag?.id === article.id ? 'dragging' : drag?.target?.before === article.id ? 'insert-before' : ''}
+            add={inbox && article.upNext === null ? () => move(article.id, { action: 'move', before: null }) : undefined}
+            requestDelete={() => select({ id: article.id, deleting: true })}>
             {inbox && (
               <button className="lazy-button lazy-button--icon grip" tabIndex={-1}
                 aria-label={`Drag ${articleName(article)}`} aria-haspopup="dialog"
-                {...grip(article, () => select(article.id))}>
+                {...grip(article, () => select({ id: article.id }))}>
                 <GripVertical aria-hidden="true" />
               </button>
             )}
@@ -105,10 +107,10 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
             {searching && <span className="lazy-note">{article.archived ? 'Archive' : 'Inbox'}</span>}
             <button className="lazy-button lazy-button--icon" id={'actions-' + article.id}
               aria-label={`Actions for ${articleName(article)}`} aria-haspopup="dialog"
-              onClick={() => select(article.id)}>
+              onClick={() => select({ id: article.id })}>
               <Ellipsis aria-hidden="true" />
             </button>
-          </li>
+          </ArticleRow>
         ))}
       </ol>
     )
@@ -194,7 +196,7 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
         </section>
       )}
       {selected && (
-        <ArticleActions article={selected} priorities={priorities} canMove={inbox} refresh={refresh}
+        <ArticleActions article={selected} deleting={selection?.deleting} priorities={priorities} canMove={inbox} refresh={refresh}
           close={() => {
             select(undefined)
             document.getElementById('actions-' + selected.id)?.focus()

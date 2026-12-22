@@ -65,8 +65,13 @@ export function usePriorityDrag(refresh: () => Promise<void>) {
     if (!moved.current) return
     const target = destination(article.id, event.clientX, event.clientY)
     if (!target || (target.action === 'unpin' && article.upNext === null)) return
+    await move(article.id, target)
+  }
+
+  async function move(id: string, target: Target) {
+    setError('')
     try {
-      await organize({ id: article.id, ...target })
+      await organize({ id, ...target })
       await refresh()
     } catch (error) {
       setError(messageFor(error))
@@ -95,5 +100,5 @@ export function usePriorityDrag(refresh: () => Promise<void>) {
       onClick(event: MouseEvent) { if (!event.detail || !moved.current) actions() },
     }
   }
-  return { drag, error, grip }
+  return { drag, error, grip, move }
 }
