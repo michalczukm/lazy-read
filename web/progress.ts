@@ -1,8 +1,31 @@
+import { readingMinutes } from '../content/text'
 import type { Library, Progress } from '../shared'
 import { api, ApiError } from './api'
 import { canSync, session } from './session'
 
-type Position = Progress & { pending: boolean }
+type Position = Progress & { pending: boolean, remainingMinutes?: number | null }
+export const readingBlocks = 'p,h1,h2,h3,h4,h5,h6,li,pre,figure,table,blockquote'
+
+export function estimateRemaining(blocks: NodeListOf<Element>, paragraph: number) {
+  if (!paragraph || !blocks[paragraph - 1]) return null
+  let words = 0
+  let previous: Element | undefined
+  for (let i = paragraph - 1; i < blocks.length; i++) {
+    const block = blocks[i]
+    if (previous?.contains(block)) continue
+    words += block.textContent?.match(/\S+/g)?.length ?? 0
+    previous = block
+  }
+  return readingMinutes(words)
+}
+
+export function remainingMinutes(html: string, paragraph: number) {
+  if (!paragraph) return null
+  const template = document.createElement('template')
+  template.innerHTML = html
+  return estimateRemaining(template.content.querySelectorAll(readingBlocks), paragraph)
+}
+
 const prefix = 'position:'
 const uploads = new Map<string, Promise<Progress>>()
 
@@ -16,8 +39,8 @@ export function localProgress(id: string, remote: Progress): Progress {
 }
 
 async function send(id: string, position: Position, opened: string | null): Promise<Progress> {
-  const { paragraph, version: base } = position
-  const saved = await api<Progress>('articles/' + id + '/progress', { base, paragraph }, true)
+  const { paragraph, version: base, remainingMinutes } = position
+  const saved = await api<Progress>('articles/' + id + '/progress', { base, paragraph, remainingMinutes }, true)
   if (opened !== session()) return saved
   const current = stored(id)
   if (!current?.pending || current.version !== base) return saved
@@ -42,12 +65,19 @@ function upload(id: string, position: Position) {
   return request
 }
 
-export function saveProgress(id: string, previous: Progress, paragraph: number) {
+export function remapProgress(id: string, mapped: string) {
+  const position = stored(id)
+  if (!position) return
+  if (position.pending) localStorage.setItem(prefix + mapped, JSON.stringify(position))
+  localStorage.removeItem(prefix + id)
+}
+
+export function saveProgress(id: string, previous: Progress, paragraph: number, remainingMinutes: number | null) {
   const current = stored(id)
   const version = current?.paragraph === previous.paragraph
     ? Math.max(previous.version, current.version)
     : previous.version
-  const position = { version, paragraph, pending: true }
+  const position = { version, paragraph, remainingMinutes, pending: true }
   // pagehide can close the page before an asynchronous write completes.
   localStorage.setItem(prefix + id, JSON.stringify(position))
   if (canSync()) void upload(id, position).catch(() => {})

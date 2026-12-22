@@ -11,10 +11,10 @@ export function Assistance() {
           localStorage.setItem('assistedImport', checked ? 'on' : 'off')
           setEnabled(checked)
         }} />
-      <span>Assisted import for Local
+      <span>Assisted import
         <small id="assistance-note">
           If an article or image is blocked, lazy-read sends the URL to its server once to fetch the article.
-          The server keeps no copy of the URL, text or images.
+          The helper keeps no text or images. Cloud syncs links separately.
         </small>
       </span>
     </label>

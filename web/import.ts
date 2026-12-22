@@ -2,8 +2,7 @@ import type { Reading } from '../shared'
 import type { deviceCopy } from '../content/extract'
 import { applyImages, localImagePath, maxImages, maxTotalBytes } from '../content/images'
 import { hasArticleText, maxReadingBytes, portableBytes } from '../content/text'
-import { savedLibrary, updateLibrary } from './offline'
-import { isLocal } from './session'
+import { ApiError, session } from './api'
 
 type Prepared = Awaited<ReturnType<typeof deviceCopy>>
 
@@ -37,6 +36,7 @@ async function assistedCopy(url: string): Promise<Prepared | null> {
     body: JSON.stringify({ url }),
     signal: AbortSignal.timeout(25_000),
   })
+  if (response.status === 429) throw new ApiError('More downloads will start in a minute.', 429)
   if (!response.ok) return null
   const data = await response.formData()
   const { title, minutes, reading, fingerprint }: { title: string, minutes: number, reading: Reading, fingerprint?: string } =
@@ -69,33 +69,17 @@ function fillImages(local: Prepared, assisted: Prepared) {
   if (hasArticleText(reading.html) && portableBytes(reading) <= maxReadingBytes) local.copy = { reading, images }
 }
 
-export async function prepareLocal(active: () => boolean) {
-  await navigator.locks.request('lazy-read-prepare', async () => {
-    const pending = (await savedLibrary())?.articles.find(a => a.url && a.status === 'preparing')
-    if (!pending || !active() || !isLocal() || !navigator.onLine) return
-    const allowed = assistanceEnabled()
-    let result = await onDevice(pending.url).catch(() => null)
-    if ((!result || result.template) && allowed) {
-      const current = (await savedLibrary())?.articles.find(a => a.id === pending.id)
-      if (current?.status !== 'preparing' || current.url !== pending.url) return
-      if (navigator.onLine && isLocal() && assistanceEnabled()) {
-        const assisted = await assistedCopy(pending.url).catch(() => null)
-        if (!result) result = assisted
-        else if (assisted) fillImages(result, assisted)
-      }
-    }
-    if (!isLocal() || (!result && !navigator.onLine)) return
-    await updateLibrary((library, copies) => {
-      const article = library.articles.find(a => a.id === pending.id && a.url === pending.url)
-      if (!article || article.status !== 'preparing') return
-      if (!result) {
-        article.status = 'failed'
-        return
-      }
-      article.title = result.title
-      article.minutes = result.minutes
-      article.status = 'ready'
-      void copies.put(result.copy, article.id)
-    })
+export async function acquire(url: string, active: () => boolean | Promise<boolean> = () => true) {
+  const started = session()
+  const allowed = assistanceEnabled()
+  const result = await onDevice(url).catch(() => null)
+  if (result && !result.template) return result
+  if (!allowed || !navigator.onLine || !assistanceEnabled() || session() !== started || !await active()) return result
+  const assisted = await assistedCopy(url).catch(error => {
+    if (!result) throw error
+    return null
   })
+  if (!result) return assisted
+  if (assisted) fillImages(result, assisted)
+  return result
 }

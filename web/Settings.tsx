@@ -89,8 +89,11 @@ function SettingsDialog({ close, refresh }: SettingsProps & { close: () => void 
       <h3 className="lazy-title">{isLocal() ? 'Local library' : 'Cloud library'}</h3>
       {isLocal()
         ? <p>This library stays on this device. Clearing site data will remove it.</p>
-        : <button className="lazy-button" onClick={refresh} disabled={!canSync()}>Sync now</button>}
-      {isLocal() && <Assistance />}
+        : <>
+          <p>Cloud syncs links, pasted text and reading progress. Each device downloads web articles. Export a backup before signing out to keep your downloads.</p>
+          <button className="lazy-button" onClick={refresh} disabled={!canSync()}>Sync now</button>
+        </>}
+      <Assistance />
       <Transfer refresh={refresh} />
       <Backup refresh={refresh} />
       {canSync() && <Integrations />}

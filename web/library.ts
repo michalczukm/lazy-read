@@ -2,13 +2,15 @@ import type { Article, Edit, Library, Reading } from '../shared'
 import { escapeText, maxReadingBytes, portableBytes, readingMinutes } from '../content/text'
 import { normalizedUrl, publicUrl } from '../server/url'
 import { api, ApiError } from './api'
-import { pendingProgress, syncProgress } from './progress'
+import { localProgress, pendingProgress, remainingMinutes, remapProgress, syncProgress } from './progress'
 import { savedCopy, savedLibrary, updateLibrary, type DeviceLibrary } from './offline'
-import { isLocal } from './session'
+import { isLocal, session } from './session'
+import { acquire } from './import'
 
 export type Change = Edit
   | { action: 'save', id: string, url: string, createdAt: number }
   | { action: 'text' | 'retry', id: string }
+  | { action: 'metadata', id: string, title: string, minutes: number, paragraph: number, remainingMinutes: number | null }
 
 function queue(library: DeviceLibrary, change: Change) {
   if (!isLocal()) library.outbox.push({ opId: crypto.randomUUID(), ...change })
@@ -33,6 +35,7 @@ export async function saveLink(input: string) {
       return
     }
     const article = create(url.href)
+    if (!isLocal()) article.linkOnly = true
     library.articles.unshift(article)
     queue(library, { action: 'save', id: article.id, url: article.url, createdAt: article.createdAt })
   })
@@ -99,7 +102,36 @@ export async function retry(id: string) {
     const article = library.articles.find(a => a.id === id)
     if (article?.status !== 'failed') return
     article.status = 'preparing'
-    queue(library, { id, action: 'retry' })
+    if (article.url && !isLocal()) article.linkOnly = true
+  })
+}
+
+export async function prepareNext(active: () => boolean) {
+  const started = session()
+  await navigator.locks.request('lazy-read-prepare', async () => {
+    const pending = (await savedLibrary())?.articles.find(a => a.url && a.status === 'preparing')
+    if (!pending || !active() || !navigator.onLine || started !== session()) return
+    const result = await acquire(pending.url, async () => {
+      const current = (await savedLibrary())?.articles.find(a => a.id === pending.id)
+      return current?.status === 'preparing' && current.url === pending.url
+    })
+    if (started !== session() || (!result && !navigator.onLine)) return
+    await updateLibrary((library, copies) => {
+      const article = library.articles.find(a => a.id === pending.id && a.url === pending.url)
+      if (started !== session() || article?.status !== 'preparing') return
+      if (!result) {
+        article.status = 'failed'
+        return
+      }
+      const { title, minutes, copy } = result
+      article.title = title
+      article.minutes = minutes
+      article.status = 'ready'
+      const { id, contentVersion } = article
+      const { paragraph } = localProgress(id, article.progress)
+      queue(library, { action: 'metadata', id, title, minutes, paragraph, remainingMinutes: remainingMinutes(copy.reading.html, paragraph) })
+      return copies.put({ ...copy, contentVersion }, id)
+    })
   })
 }
 
@@ -131,7 +163,7 @@ async function flush(active: () => boolean) {
       mapped = (await api<{ id: string }>('sync', change)).id
     }
     if (!active()) return
-    await updateLibrary(library => {
+    await updateLibrary(async (library, copies) => {
       if (!active() || library.outbox[0]?.opId !== opId) return
       library.outbox.shift()
       if (mapped === id) return
@@ -140,9 +172,25 @@ async function flush(active: () => boolean) {
         if ('before' in edit && edit.before === id) edit.before = mapped
       }
       const article = library.articles.find(a => a.id === id)
-      if (article) article.id = mapped
+      if (!article) return
+      article.id = mapped
+      const copy = await copies.get(id)
+      if (copy) {
+        await copies.put(copy, mapped)
+        await copies.delete(id)
+      }
+      remapProgress(id, mapped)
     })
   }
+}
+
+export function deviceArticle(remote: Article, previous?: Article): Article {
+  if (!remote.url) return remote
+  if (previous?.status === 'ready') {
+    return { ...remote, status: 'ready', title: previous.title, minutes: previous.minutes }
+  }
+  if (!remote.linkOnly) return remote
+  return { ...remote, status: previous?.status ?? 'preparing', minutes: null }
 }
 
 export async function syncCloud(active: () => boolean) {
@@ -152,24 +200,30 @@ export async function syncCloud(active: () => boolean) {
     const remote = await api<Library>('library')
     if (!active()) return
     const replaced = new Set<string>()
-    const current = await updateLibrary((device, copies) => {
+    const current = await updateLibrary(async (device, copies) => {
       if (!active() || device.outbox.length) return
-      const tagged = []
-      const incoming = new Map(remote.articles.map(article => [article.id, article]))
-      for (const { id, url, contentVersion } of device.articles) {
-        const next = incoming.get(id)
-        // Pasted text already has a complete device copy when the server assigns its first revision.
-        const firstUpload = !url && contentVersion === undefined
-        const changed = next?.contentVersion !== contentVersion
-        if (changed && contentVersion !== undefined) replaced.add(id)
-        if (next?.status !== 'ready' || (changed && !firstUpload)) void copies.delete(id)
-        else if (firstUpload) tagged.push(copies.get(id).then(copy => {
-          if (copy) return copies.put({ ...copy, contentVersion: next.contentVersion }, id)
-        }))
+      const previous = new Map(device.articles.map(article => [article.id, article]))
+      const incoming = new Set(remote.articles.map(a => a.id))
+      for (const { id } of device.articles) {
+        if (!incoming.has(id)) void copies.delete(id)
       }
-      device.articles = remote.articles
       device.expiresAt = remote.expiresAt
-      return Promise.all(tagged)
+      device.articles = await Promise.all(remote.articles.map(async article => {
+        const { id, contentVersion } = article
+        const local = previous.get(id)
+        if (!local) return deviceArticle(article)
+        if (local.contentVersion !== contentVersion) {
+          if (!article.url && local.contentVersion !== undefined) {
+            replaced.add(id)
+            await copies.delete(id)
+          } else {
+            const copy = await copies.get(id)
+            if (copy) await copies.put({ ...copy, contentVersion }, id)
+          }
+        }
+        if (article.linkOnly && local.status === 'ready' && !await copies.getKey(id)) return deviceArticle(article)
+        return deviceArticle(article, local)
+      }))
     })
     if (!active() || current.outbox.length) return
     await syncProgress(current, replaced)

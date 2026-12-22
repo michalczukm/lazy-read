@@ -4,8 +4,7 @@ import { canSync, expired, finishSignOut, isLocal, locked, session } from './ses
 import { ApiError } from './api'
 import { forgetLibrary, savedLibrary, syncCopies, type Availability } from './offline'
 import { forgetPositions } from './progress'
-import { syncCloud } from './library'
-import { prepareLocal } from './import'
+import { prepareNext, syncCloud } from './library'
 import { shellReady } from './register'
 
 export function useLibrary() {
@@ -15,7 +14,6 @@ export function useLibrary() {
   const [copies, setCopies] = useState<Availability>({})
   const [error, setError] = useState('')
   const generation = useRef(0)
-  const polling = useRef<number>(undefined)
 
   async function signOut() {
     try {
@@ -33,7 +31,6 @@ export function useLibrary() {
   }
 
   async function refresh() {
-    window.clearTimeout(polling.current)
     const started = session()
     const run = ++generation.current
     const active = () => run === generation.current && session() === started
@@ -53,12 +50,6 @@ export function useLibrary() {
       setOffline(!navigator.onLine)
       void downloadQueue(current, false, active)
       if (canSync()) void reconcile(active)
-      if (isLocal() && navigator.onLine && current.articles.some(a => a.url && a.status === 'preparing')) {
-        void prepareLocal(active).then(
-          () => { if (active()) void refresh() },
-          () => { if (active()) setError('Could not save this article. Check your storage.') },
-        )
-      }
     } catch {
       if (active()) setError('Could not open this device’s library. Check your storage.')
     }
@@ -71,9 +62,6 @@ export function useLibrary() {
       if (!syncing() || !current) return
       localStorage.setItem('cloudUntil', String(current.expiresAt))
       setLibrary(current)
-      if (current.articles.some(article => article.status === 'preparing')) {
-        polling.current = window.setTimeout(refresh, 1200)
-      }
       void downloadQueue(current, true, syncing)
     } catch (error) {
       if (!active() || expired()) return
@@ -100,6 +88,27 @@ export function useLibrary() {
   }
 
   useEffect(() => {
+    if (!library?.articles.some(a => a.url && a.status === 'preparing') || !navigator.onLine) return
+    let current = true
+    let timer: number | undefined
+    void prepareNext(() => current).then(() => {
+      if (current) void refresh()
+    }, error => {
+      if (!current) return
+      if (error instanceof DOMException && error.name === 'QuotaExceededError') {
+        setError('Could not save this article. Check your storage.')
+      } else {
+        setError(error instanceof ApiError ? error.message : 'Download interrupted. Will retry when connected.')
+        timer = window.setTimeout(refresh, 60_000)
+      }
+    })
+    return () => {
+      current = false
+      clearTimeout(timer)
+    }
+  }, [library])
+
+  useEffect(() => {
     void refresh()
     function resume() {
       if (!document.hidden) void refresh()
@@ -118,7 +127,6 @@ export function useLibrary() {
     document.addEventListener('visibilitychange', resume)
     return () => {
       generation.current++
-      window.clearTimeout(polling.current)
       window.removeEventListener('pageshow', onShow)
       window.removeEventListener('storage', onStorage)
       window.removeEventListener('expired', refresh)

@@ -50,9 +50,9 @@ export async function updateLibrary(
   if (locked() || opened !== session()) throw new DOMException('Session changed.', 'AbortError')
   let undo: (() => void) | undefined
   try {
-    const writes = change(current, tx.objectStore('copies'))
+    await change(current, tx.objectStore('copies'))
     current.revision = (current.revision ?? 0) + 1
-    await Promise.all([writes, store.put(current, 'owner')])
+    await store.put(current, 'owner')
     if (nextSession) {
       if (!opened || opened !== session()) throw new DOMException('Session changed.', 'AbortError')
       const until = localStorage.getItem('cloudUntil')
@@ -185,7 +185,7 @@ export async function syncCopies(
     if (article.status !== 'ready') continue
     const status = availability(await savedCopy(article))
     if (status !== 'online' || !online) state[article.id] = status
-    if (online && status !== 'complete') queue.push(article)
+    if (online && !article.linkOnly && status !== 'complete') queue.push(article)
   }
   if (!active()) return
   report?.(queue.length ? { ...state } : state)
@@ -222,7 +222,7 @@ export async function openReading(article: Article, urls: string[]): Promise<Rea
     }
     return { ...copy.reading, html, progress: localProgress(article.id, article.progress) }
   }
-  if (!canSync()) throw new ApiError('This article isn’t available on this device.', 404)
+  if (!canSync() || article.linkOnly) throw new ApiError('This article isn’t available on this device.', 404)
   const reading = await api<Reading & { progress: Progress }>('articles/' + article.id)
   return { ...reading, progress: localProgress(article.id, reading.progress) }
 }

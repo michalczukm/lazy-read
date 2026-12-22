@@ -43,7 +43,9 @@ export function SaveArticle({ hidden, refresh }: { hidden: boolean, refresh: () 
       setSaved(true)
       await refresh()
     } catch (error) {
-      setError(messageFor(error))
+      setError(error instanceof DOMException
+        ? 'Could not save on this device. Check your storage and try again.'
+        : messageFor(error))
     } finally {
       setBusy(false)
     }
