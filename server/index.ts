@@ -26,7 +26,8 @@ const operation = z.discriminatedUnion("action", [
     minutes: duration, paragraph: z.int().nonnegative(), remainingMinutes: duration.nullable(),
   }),
   z.strictObject({ ...identity, action: z.literal("move"), before: z.uuid().nullish() }),
-  z.strictObject({ ...identity, action: z.enum(["unpin", "archive", "restore", "retry"]) }),
+  z.strictObject({ ...identity, action: z.enum(["pin", "unpin"]) }),
+  z.strictObject({ ...identity, action: z.enum(["archive", "restore", "retry"]) }),
   z.strictObject({ ...identity, action: z.literal("delete"), confirmed: z.literal(true), archived: z.boolean() }),
 ]);
 
@@ -165,8 +166,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
       id = await saveMetadata(env.DB, op);
     } else if (op.action === "retry") {
       id = await retryArticle(env, op.id, ctx, op.opId);
-    } else if (op.action === "move" || op.action === "unpin") {
-      id = await move(env.DB, op.opId, op.id, op.action === "move" ? op.before ?? null : undefined);
+    } else if (op.action === "move" || op.action === "pin" || op.action === "unpin") {
+      id = await move(env.DB, op);
     } else {
       id = await organize(env, op, op.opId);
       if (op.action === "delete") ctx.waitUntil(cleanupImages(env));

@@ -21,7 +21,9 @@ export async function setPriorities(db: D1Database, ids: string[], version: numb
   return result.meta.changes === 1;
 }
 
-export async function move(db: D1Database, opId: string, id: string, before?: string | null) {
+type PriorityEdit = { opId: string, id: string, action: "move" | "pin" | "unpin", before?: string | null };
+
+export async function move(db: D1Database, { opId, id, action, before }: PriorityEdit) {
   const [, , result] = await db.batch<{ id: string }>([
     db.prepare(`
       UPDATE priorities SET version = version + 1, ids = (
@@ -29,12 +31,14 @@ export async function move(db: D1Database, opId: string, id: string, before?: st
           SELECT value, key AS rank FROM json_each(ids) WHERE value != ?1
           UNION ALL
           SELECT ?1, coalesce((SELECT key FROM json_each(ids) WHERE value = ?2), json_array_length(ids)) - 0.5
-          WHERE ?3
+          WHERE ?3 != 'unpin'
           ORDER BY rank
         )
       )
-      WHERE EXISTS (SELECT 1 FROM articles WHERE id = ?1 AND archived = 0) AND ${unseen}
-    `).bind(id, before ?? null, before !== undefined, opId),
+      WHERE EXISTS (SELECT 1 FROM articles WHERE id = ?1 AND archived = 0)
+        AND (?3 != 'pin' OR ?1 NOT IN (SELECT value FROM json_each(ids)))
+        AND ${unseen}
+    `).bind(id, before ?? null, action, opId),
     ...receipt(db, opId, id),
   ]);
   return result.results[0].id;

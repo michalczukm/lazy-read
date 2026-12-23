@@ -97,7 +97,7 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
         {rows.map(article => (
           <ArticleRow key={article.id} id={article.id}
             className={drag?.id === article.id ? 'dragging' : drag?.target?.before === article.id ? 'insert-before' : ''}
-            add={inbox && article.upNext === null ? () => move(article.id, { action: 'move', before: null }) : undefined}
+            add={inbox && article.upNext === null ? () => move(article.id, { action: 'pin' }) : undefined}
             requestDelete={() => select({ id: article.id, deleting: true })}>
             {inbox && (
               <button className="lazy-button lazy-button--icon grip" tabIndex={-1}

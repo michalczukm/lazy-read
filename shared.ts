@@ -17,7 +17,7 @@ export type Article = {
 }
 
 export type Edit = {
-  action: 'archive' | 'restore' | 'delete' | 'move' | 'unpin'
+  action: 'archive' | 'restore' | 'delete' | 'move' | 'pin' | 'unpin'
   id: string
   before?: string | null
   confirmed?: boolean
