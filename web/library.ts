@@ -72,10 +72,11 @@ function editArticle(library: DeviceLibrary, edit: Edit) {
     article.upNext = null
     if (!article.archived) articles.unshift(...articles.splice(articles.indexOf(article), 1))
   } else {
-    if (article.archived) return
+    if (article.archived || (edit.action === 'pin' && article.upNext !== null)) return
     article.upNext = null
   }
   const priorities = articles.filter(a => a.upNext !== null).sort((a, b) => a.upNext! - b.upNext!)
+  if (edit.action === 'pin') priorities.push(article)
   if (edit.action === 'move') {
     const before = priorities.findIndex(a => a.id === edit.before)
     priorities.splice(before < 0 ? priorities.length : before, 0, article)

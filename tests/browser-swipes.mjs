@@ -55,10 +55,22 @@ for (const mode of ['Cloud', 'Local']) {
     assert.ok(await evaluate('scrollY > 50'))
     await swipe('Autumn', 'right', 40)
     await order()
+    if (!owner) {
+      // Keep this tab stale when the other tab updates the shared offline library.
+      await evaluate("document.addEventListener('visibilitychange', event => event.stopImmediatePropagation(), true)")
+      await browser('tab', 'new', app.url)
+      await browser('set', 'viewport', '390', '480')
+      await browser('set', 'offline', 'on')
+      await see('Offline ·')
+    }
     await swipe('Winter', 'right')
     await order('Winter')
     await swipe('Spring', 'right')
     await order('Winter', 'Spring')
+    if (!owner) {
+      await browser('tab', 'close')
+      await order()
+    }
     await swipe('Winter', 'right')
     await order('Winter', 'Spring')
     assert.equal(await browser('get', 'count', 'li'), '3')

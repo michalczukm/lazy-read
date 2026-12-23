@@ -74,7 +74,7 @@ export function ArticleActions({ article, priorities, canMove, deleting, refresh
           ) : (
             <>
               {canMove && (index < 0 ? (
-                <button className="lazy-button" disabled={busy} onClick={() => change('move', null)}>
+                <button className="lazy-button" disabled={busy} onClick={() => change('pin')}>
                   <Bookmark aria-hidden="true" size={20} /> Add to Up next
                 </button>
               ) : (

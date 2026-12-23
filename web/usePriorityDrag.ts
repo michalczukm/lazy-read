@@ -68,7 +68,7 @@ export function usePriorityDrag(refresh: () => Promise<void>) {
     await move(article.id, target)
   }
 
-  async function move(id: string, target: Target) {
+  async function move(id: string, target: Target | { action: 'pin' }) {
     setError('')
     try {
       await organize({ id, ...target })

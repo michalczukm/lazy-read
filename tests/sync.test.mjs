@@ -60,6 +60,25 @@ test('migration preserves an arranged queue with tied timestamps and inserts old
   assert.deepEqual((await phone.library()).articles.map(a => a.id), [recent, 'b', 'a', 'c', old])
 })
 
+test('an offline pin preserves another device’s Up next order and cannot replay after unpinning', async t => {
+  const app = await setup(t)
+  const phone = await login(app)
+  const desktop = await login(app)
+  const a = await sync(phone, save('https://example.org/a'))
+  const b = await sync(phone, save('https://example.org/b'))
+  const offline = operation('pin', a)
+  await sync(desktop, operation('pin', a))
+  await sync(desktop, operation('pin', b))
+  const priorities = async () => (await desktop.get('/api/priorities')).json()
+  const original = await priorities()
+  assert.deepEqual(original.ids, [a, b])
+  await sync(phone, offline)
+  assert.deepEqual(await priorities(), original)
+  await sync(desktop, operation('unpin', a))
+  await sync(phone, offline)
+  assert.deepEqual((await priorities()).ids, [b])
+})
+
 test('manual moves apply to the latest Up next and leave unrelated priorities and recent saves in place', async t => {
   const app = await setup(t)
   const phone = await login(app)
