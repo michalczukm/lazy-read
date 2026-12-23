@@ -52,9 +52,16 @@ export function validImage(type: string, bytes: Uint8Array, limit = maxImageByte
   return bytes.length >= 20 && bytes.length <= limit && Object.hasOwn(signatures, type) && signatures[type](bytes);
 }
 
-export async function favicon(origin: string, fetchSource: FetchSource) {
-  const types = ["image/x-icon", "image/vnd.microsoft.icon", ...Object.keys(signatures)];
-  const { bytes, type } = await fetchSource(origin + "/favicon.ico", types, 128 * 1024, AbortSignal.timeout(5_000));
+export async function favicon(source: string, fetchSource: FetchSource, signal = AbortSignal.timeout(5_000)) {
+  const types = ["image/x-icon", "image/vnd.microsoft.icon", "image/svg+xml", ...Object.keys(signatures)];
+  const { bytes, type } = await fetchSource(source, types, 128 * 1024, signal);
+  if (type === "image/svg+xml") {
+    // Extract the embedded PNG without displaying or executing publisher SVG markup.
+    const data = new TextDecoder().decode(bytes).match(/\bhref=["']data:image\/png;base64,([A-Za-z0-9+/=]+)["']/i)?.[1];
+    if (!data) return null;
+    const png = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+    return validImage("image/png", png) ? new Blob([png], { type: "image/png" }) : null;
+  }
   // Some publishers serve PNG favicons as image/x-icon.
   const format = type.endsWith("icon") ? "image/png" : type;
   if (validImage(format, bytes)) return new Blob([bytes], { type: format });

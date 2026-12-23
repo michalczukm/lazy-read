@@ -206,7 +206,7 @@ export async function disconnect() {
   await navigator.locks.request('lazy-read-sync', async () => {
     if (!active()) throw changed
     const state = await syncCopies(synced, true, active)
-    if (!state || synced.articles.some(a => a.status === 'ready' && state[a.id] !== 'complete') ||
+    if (!state || synced.articles.some(a => a.status === 'ready' && state[a.id]?.status !== 'complete') ||
       (!import.meta.env.DEV && !await shellReady())) throw incomplete
     const local = await snapshot()
     const cloud = await api<Library>('library')

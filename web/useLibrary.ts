@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import type { Library } from '../shared'
 import { canSync, expired, finishSignOut, isLocal, locked, session } from './session'
 import { ApiError } from './api'
-import { clearIcons, forgetLibrary, savedLibrary, syncCopies, type Availability } from './offline'
+import { clearIcons, forgetLibrary, savedLibrary, syncCopies, visibleArticles, type Availability, type DeviceLibrary } from './offline'
 import { forgetPositions } from './progress'
-import { prepareNext, syncCloud } from './library'
+import { organize, prepareNext, syncCloud } from './library'
 import { shellReady } from './register'
 import { detachTheme, syncTheme } from './theme'
 
 export function useLibrary() {
-  const [library, setLibrary] = useState<Library | null>()
+  const [library, setLibrary] = useState<DeviceLibrary | null>()
   const [offline, setOffline] = useState(!navigator.onLine)
   const [paused, setPaused] = useState(expired)
   const [copies, setCopies] = useState<Availability>({})
@@ -54,7 +54,7 @@ export function useLibrary() {
     }
 
     try {
-      const current = await savedLibrary() ?? { articles: [], expiresAt: 0 }
+      const current = await savedLibrary() ?? { articles: [], expiresAt: 0, outbox: [] }
       if (!active()) return
       setLibrary(current)
       setOffline(!navigator.onLine)
@@ -90,7 +90,7 @@ export function useLibrary() {
       if (!active()) return
       if (!ready) {
         setError('Connect and refresh to finish downloading the app.')
-      } else if (online && state && Object.values(state).some(value => value !== 'complete')) {
+      } else if (online && state && Object.values(state).some(value => value.status !== 'complete')) {
         setError('Download incomplete. Check your connection and free space.')
       }
     } catch {
@@ -98,16 +98,33 @@ export function useLibrary() {
     }
   }
 
+  const first = library?.undo?.[0]
   useEffect(() => {
-    if (!library?.articles.some(a => a.url && a.status === 'preparing') || !navigator.onLine) return
+    if (!first) return
+    const timer = window.setTimeout(() => {
+      if (first.action === 'delete') {
+        void organize({ action: 'expire', token: first.token }).then(refresh, () => {
+          setError('Could not finish deleting the article. Refresh and try again.')
+        })
+      } else if (first.action === 'archive' || first.action === 'restore') {
+        void refresh()
+      } else {
+        setLibrary(current => current?.undo?.[0]?.token === first.token ? { ...current, undo: current.undo.slice(1) } : current)
+      }
+    }, Math.max(0, first.until - Date.now()))
+    return () => clearTimeout(timer)
+  }, [first])
+
+  useEffect(() => {
+    if (!library || !visibleArticles(library).some(a => a.url && a.status === 'preparing') || !navigator.onLine) return
     let current = true
     let timer: number | undefined
     void prepareNext(() => current).then(result => {
       if (!current) return
-      if (!result?.updated.articles.some(a => a.url && a.status === 'preparing')) return refresh()
+      if (!result || !visibleArticles(result.updated).some(a => a.url && a.status === 'preparing')) return refresh()
       const { updated, ready } = result
       setLibrary(updated)
-      if (ready) setCopies(copies => ({ ...copies, [ready]: 'complete' }))
+      if (ready) setCopies(copies => ({ ...copies, [ready.id]: ready.info }))
     }, error => {
       if (!current) return
       if (error instanceof DOMException && error.name === 'QuotaExceededError') {

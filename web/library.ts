@@ -2,7 +2,7 @@ import type { Article, Edit, Library } from '../shared'
 import { normalizedUrl, publicUrl } from '../server/url'
 import { api, ApiError } from './api'
 import { deviceId, localProgress, pendingProgress, remainingMinutes, syncProgress } from './progress'
-import { forgetIcons, savedCopy, savedLibrary, updateLibrary, type DeviceLibrary } from './offline'
+import { availability, forgetIcons, savedCopy, savedLibrary, siteIcon, updateLibrary, visibleArticles, type DeviceLibrary, type Undo } from './offline'
 import { isLocal, session } from './session'
 import { acquire, fillImages } from './import'
 
@@ -22,6 +22,7 @@ export async function saveLink(input: string) {
   await updateLibrary(library => {
     const existing = library.articles.find(a => a.url && normalizedUrl(new URL(a.url)) === normalized)
     if (existing) {
+      library.undo = library.undo?.filter(item => item.id !== deviceId(existing))
       if (existing.archived) editArticle(library, { id: existing.id, action: 'restore' })
       return
     }
@@ -36,12 +37,17 @@ export async function saveLink(input: string) {
   })
 }
 
-function editArticle(library: DeviceLibrary, edit: Edit) {
-  const { articles } = library
-  const article = articles.find(item => item.id === edit.id)
+function checkedArticle(library: DeviceLibrary, edit: Edit) {
+  const article = library.articles.find(item => item.id === edit.id)
   if (!article || (edit.archived !== undefined && edit.archived !== article.archived)) {
     throw new ApiError('Your library changed. Refresh and try again.', 409)
   }
+  return article
+}
+
+function editArticle(library: DeviceLibrary, edit: Edit) {
+  const { articles } = library
+  const article = checkedArticle(library, edit)
   if (edit.action === 'delete') {
     if (!edit.confirmed) throw new ApiError('Confirm deletion first.', 400)
     articles.splice(articles.indexOf(article), 1)
@@ -67,14 +73,62 @@ function editArticle(library: DeviceLibrary, edit: Edit) {
   return article
 }
 
-export async function organize(edit: Edit) {
+function reverse(library: DeviceLibrary, last: Undo, article: Article) {
+  if (article.archived !== last.archived || article.upNext !== last.upNext) {
+    throw new ApiError('Your library changed. Refresh and try again.', 409)
+  }
+  const { id } = article
+  const next = library.articles.find(a => deviceId(a) === last.before)
+  if (last.action === 'archive' || last.action === 'restore') {
+    library.outbox = library.outbox.filter(op => op.opId !== last.token)
+    article.archived = last.action === 'restore'
+    if (article.archived) {
+      library.articles.splice(library.articles.indexOf(article), 1)
+      library.articles.splice(next ? library.articles.indexOf(next) : library.articles.length, 0, article)
+      return
+    }
+  }
+  if (last.action === 'pin') editArticle(library, { id, action: 'unpin' })
+  if (last.before !== undefined) editArticle(library, { id, action: 'move', before: next?.id ?? null })
+}
+
+export async function organize(edit: Edit | { action: 'undo' | 'expire', token: string }) {
   const removed: string[] = []
   const current = await updateLibrary((library, copies) => {
-    const article = editArticle(library, edit)
-    if (edit.action === 'delete') {
-      if (article?.url) removed.push(article.url)
-      void copies.delete(edit.id)
+    const { articles } = library
+    const pending = library.undo ?? []
+    if ('token' in edit) {
+      const last = pending.find(item => item.token === edit.token)
+      if (!last) return
+      library.undo = pending.filter(item => item !== last)
+      const article = articles.find(a => deviceId(a) === last.id)
+      if (!article) return
+      if (edit.action === 'undo' && last.until > Date.now()) {
+        if (last.action !== 'delete') reverse(library, last, article)
+      } else if (last.action === 'delete' && article.archived === last.archived) {
+        editArticle(library, { action: 'delete', id: article.id, confirmed: true, archived: article.archived })
+        if (article.url) removed.push(article.url)
+        void copies.delete(article.id)
+      }
+      return
     }
+
+    const article = checkedArticle(library, edit)
+    const id = deviceId(article)
+    if (pending.some(item => item.id === id && item.action === 'delete')) {
+      throw new ApiError('This article is being deleted.', 409)
+    }
+    const next = article.archived ? articles[articles.indexOf(article) + 1]
+      : article.upNext === null ? undefined : articles.find(a => a.upNext === article.upNext! + 1)
+    const before = next ? deviceId(next) : article.upNext === null ? undefined : null
+    if (edit.action === 'delete') {
+      if (!edit.confirmed) throw new ApiError('Confirm deletion first.', 400)
+    } else if (!editArticle(library, edit)) return
+    const held = edit.action === 'archive' || edit.action === 'restore'
+    const token = (held && !isLocal() && library.outbox.at(-1)?.opId) || crypto.randomUUID()
+    library.undo = [...pending.filter(item => item.action === 'delete'), {
+      token, until: Date.now() + 6000, id, action: edit.action, archived: article.archived, upNext: article.upNext, before,
+    }]
   })
   forgetIcons(removed, current.articles)
 }
@@ -110,15 +164,19 @@ export async function retry(id: string) {
 export async function prepareNext(active: () => boolean) {
   const started = session()
   return navigator.locks.request('lazy-read-prepare', async () => {
-    const pending = (await savedLibrary())?.articles.find(a => a.url && a.status === 'preparing')
+    const device = await savedLibrary()
+    const pending = device && visibleArticles(device).find(a => a.url && a.status === 'preparing')
     if (!pending || !active() || !navigator.onLine || started !== session()) return
     const matches = (a: Article) => deviceId(a) === deviceId(pending) && a.status === 'preparing' &&
       normalizedUrl(new URL(a.url)) === normalizedUrl(new URL(pending.url))
-    const result = await acquire(pending.url, async () => !!(await savedLibrary())?.articles.some(matches))
+    const result = await acquire(pending.url, async () => {
+      const current = await savedLibrary()
+      return !!current && visibleArticles(current).some(matches)
+    })
     if (started !== session() || (!result && !navigator.onLine)) return
     let ready: string | undefined
     const updated = await updateLibrary((library, copies) => {
-      const article = library.articles.find(matches)
+      const article = visibleArticles(library).find(matches)
       if (started !== session() || !article) return
       if (!result) {
         article.status = 'failed'
@@ -134,12 +192,16 @@ export async function prepareNext(active: () => boolean) {
       queue(library, { action: 'metadata', id, title, minutes, paragraph, remainingMinutes: remainingMinutes(copy.reading.html, paragraph) })
       return copies.put({ ...copy, contentVersion }, id)
     })
-    return { updated, ready }
+    if (ready && result?.icon && started === session()) {
+      await siteIcon(new URL(pending.url).origin, false, result.icon).catch(() => {})
+    }
+    return { updated, ready: ready && result ? { id: ready, info: availability(result.copy) } : undefined }
   })
 }
 
 export async function pending() {
-  return !!(await savedLibrary())?.outbox.length || pendingProgress()
+  const device = await savedLibrary()
+  return !!device?.outbox.length || !!device?.undo?.some(item => item.action === 'delete') || pendingProgress()
 }
 
 async function flush(active: () => boolean) {
@@ -148,6 +210,8 @@ async function flush(active: () => boolean) {
     const change = device?.outbox[0]
     if (!device || !change || !active()) return
     const { id, opId } = change
+    // Restore promotes the article in Cloud. Hold membership changes so Undo can preserve its position.
+    if (device.undo?.some(item => item.token === opId)) return
     let mapped = id
     if (change.action === 'text') {
       const article = device.articles.find(item => item.id === id)

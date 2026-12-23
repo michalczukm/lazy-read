@@ -1,12 +1,21 @@
 import { openDB, type DBSchema, type IDBPObjectStore } from 'idb'
-import type { Article, Library, Progress, Reading } from '../shared'
+import type { Article, Edit, Library, Progress, Reading } from '../shared'
 import type { Change } from './library'
 import { canSync, isLocal, locked, session } from './session'
 import { deviceId, forgetPositions, localProgress, pendingProgress } from './progress'
 import { api, ApiError, request } from './api'
-import { acquireIcon } from './import'
+import { acquireIcon, needsImages } from './import'
 
-export type DeviceLibrary = Library & { revision?: number, outbox: (Change & { opId: string })[] }
+export type Undo = {
+  token: string
+  until: number
+  action: Edit['action']
+  id: string
+  archived: boolean
+  before?: string | null
+  upNext: number | null
+}
+export type DeviceLibrary = Library & { revision?: number, outbox: (Change & { opId: string })[], undo?: Undo[] }
 export type Copy = { reading: Reading, images: Record<string, Blob>, missingImages?: boolean }
 type StoredCopy = Copy & { contentVersion?: number }
 export type Snapshot = { articles: Article[], copies: Record<string, Copy> }
@@ -25,7 +34,7 @@ const storage = openDB<Device>('lazy-read', 1, {
 })
 
 export type CopyStatus = 'complete' | 'text' | 'online'
-export type Availability = Record<string, CopyStatus>
+export type Availability = Record<string, ReturnType<typeof availability>>
 
 const iconCache = 'lazy-read-icons'
 
@@ -48,29 +57,44 @@ export function forgetIcons(removed: string[], kept: Article[]) {
   }
 }
 
-export async function siteIcon(origin: string, offline: boolean) {
+export async function siteIcon(origin: string, offline: boolean, declared?: Blob) {
   const started = session()
   return navigator.locks.request('icon:' + origin, async () => {
     const cache = await caches.open(iconCache)
     const cached = await cache.match(origin)
     if (started !== session() || locked()) return
-    if (cached?.status === 200) return cached.blob()
-    if (offline || !navigator.onLine || Number(cached?.headers.get('Expires-At')) > Date.now()) return
-    const result = await acquireIcon(origin)
-    if (!result || started !== session() || locked()) return
-    const response = result instanceof Blob ? new Response(result) : new Response(null, {
-      status: 204, headers: { 'Expires-At': String(Date.now() + result.retryAfter) },
-    })
-    await cache.put(origin, response).catch(() => {})
-    if (result instanceof Blob) return result
+    if (!declared && cached?.status === 200) return cached.blob()
+    // Older misses only checked /favicon.ico and should retry with icon discovery.
+    if (!declared && (offline || !navigator.onLine || Number(cached?.headers.get('Retry-At')) > Date.now())) return
+    const result = declared ?? await acquireIcon(origin)
+    if (result === undefined || started !== session() || locked()) return
+    if (result instanceof Blob) {
+      const bitmap = await createImageBitmap(result).catch(() => undefined)
+      if (bitmap) {
+        bitmap.close()
+        await cache.put(origin, new Response(result)).catch(() => {})
+        return result
+      }
+      if (declared) return
+    }
+    const retry = result && 'retryAfter' in result ? result.retryAfter : 86_400_000
+    await cache.put(origin, new Response(null, {
+      status: 204, headers: { 'Retry-At': String(Date.now() + retry) },
+    })).catch(() => {})
   })
 }
 
 function normalize(data?: DeviceLibrary): DeviceLibrary {
   const library = data ?? { articles: [], expiresAt: 0, outbox: [] }
   library.outbox ??= []
+  library.undo = library.undo?.filter(item => item.action === 'delete' || item.until > Date.now())
   for (const article of library.articles) article.upNext ??= null
   return library
+}
+
+export function visibleArticles(library: Pick<DeviceLibrary, 'articles' | 'undo'>) {
+  const hidden = library.undo?.filter(item => item.action === 'delete')
+  return hidden?.length ? library.articles.filter(article => !hidden.some(item => item.id === deviceId(article))) : library.articles
 }
 
 export async function savedLibrary() {
@@ -118,7 +142,8 @@ export async function updateLibrary(
 export async function snapshot(): Promise<DeviceSnapshot> {
   const started = session()
   const tx = (await storage).transaction(['library', 'copies'])
-  const { articles, revision = 0 } = normalize(await tx.objectStore('library').get('owner'))
+  const { articles, revision = 0, undo } = normalize(await tx.objectStore('library').get('owner'))
+  if (undo?.some(item => item.action === 'delete')) throw new Error('Deletion pending')
   const copies: Record<string, Copy> = {}
   await Promise.all(articles.map(async article => {
     const copy = await tx.objectStore('copies').get(article.id)
@@ -151,6 +176,7 @@ export async function replaceLibrary(
     device.articles = data.articles
     device.expiresAt = expiresAt
     device.outbox = []
+    delete device.undo
     return Promise.all([
       copies.clear(),
       ...data.articles.map(({ id, contentVersion }) => {
@@ -168,7 +194,7 @@ export async function forgetLibrary(confirmed = false) {
   const tx = (await storage).transaction(['library', 'copies'], 'readwrite')
   const library = tx.objectStore('library')
   const current = normalize(await library.get('owner'))
-  if (started !== session() || locked() || isLocal() || current.outbox.length || pendingProgress()) return false
+  if (started !== session() || locked() || isLocal() || current.outbox.length || current.undo?.some(item => item.action === 'delete') || pendingProgress()) return false
   if (!confirmed && current.articles.some(a => a.url && a.status === 'ready')) return 'confirm'
   await Promise.all([library.clear(), tx.objectStore('copies').clear(), tx.done])
   return true
@@ -215,9 +241,10 @@ export async function download(
   return copy
 }
 
-function availability(copy?: Copy): CopyStatus {
-  if (!copy) return 'online'
-  return copy.reading.images.every(path => copy.images[path]) ? 'complete' : 'text'
+export function availability(copy?: Copy): { status: CopyStatus, repair: boolean } {
+  if (!copy) return { status: 'online', repair: false }
+  const complete = copy.reading.images.every(path => copy.images[path])
+  return { status: complete ? 'complete' : 'text', repair: !complete || needsImages(copy) }
 }
 
 export async function syncCopies(
@@ -225,12 +252,12 @@ export async function syncCopies(
 ) {
   const queue: Article[] = []
   const state: Availability = {}
-  for (const article of library.articles) {
+  for (const article of visibleArticles(library)) {
     if (!active()) return
     if (article.status !== 'ready') continue
-    const status = availability(await savedCopy(article))
-    if (status !== 'online' || !online) state[article.id] = status
-    if (online && !article.linkOnly && status !== 'complete') queue.push(article)
+    const info = availability(await savedCopy(article))
+    if (info.status !== 'online' || !online) state[article.id] = info
+    if (online && !article.linkOnly && info.status !== 'complete') queue.push(article)
   }
   if (!active()) return
   report?.(queue.length ? { ...state } : state)
@@ -245,9 +272,9 @@ export async function syncCopies(
       copy = await savedCopy(article)
     }
     if (!active()) return
-    const status = availability(copy)
-    if (state[id] === status) continue
-    state[id] = status
+    const info = availability(copy)
+    if (state[id]?.status === info.status && state[id].repair === info.repair) continue
+    state[id] = info
     report?.({ ...state })
   }
   return state

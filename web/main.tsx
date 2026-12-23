@@ -197,6 +197,7 @@ function App() {
           local={isLocal()}
           appearance={appearance}
           articles={library.articles}
+          undo={library.undo}
           offline={offline}
           copies={copies}
           refresh={refresh}

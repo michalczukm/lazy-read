@@ -23,7 +23,7 @@ async function fitImage(bytes: Uint8Array<ArrayBuffer>, type: string) {
 }
 
 const articleSource: FetchSource = async (source, types, maxBytes, signal) => {
-  const image = types[0].startsWith('image/')
+  const image = types[0].startsWith('image/') && !types.includes('image/x-icon')
   const result = await direct(source, types, image ? sourceLimit : maxBytes, signal)
   if (result.bytes.length > maxBytes) {
     const resized = await fitImage(result.bytes, result.type)

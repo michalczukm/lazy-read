@@ -6,13 +6,14 @@ import { diagram, html, illustration, page, publisher } from './publisher.mjs'
 
 const url = 'https://publisher.test/reading'
 
-test('icon assistance only requests the site favicon and rejects invalid or oversized images', async t => {
+test('icon assistance accepts only an origin and rejects invalid or oversized images', async t => {
   const requests = []
   const limit = 128 * 1024
   const padded = size => Buffer.concat([diagram.subarray(0, -12), Buffer.alloc(size - diagram.length), diagram.subarray(-12)])
   const icons = [diagram, Buffer.from('<svg></svg>'), padded(limit), padded(limit + 1)]
   const app = await setup(t, publisher(destination => {
     requests.push(destination.href)
+    if (destination.pathname === '/') return html(page('Home', ''))
     return new Response(icons.shift(), { headers: { 'content-type': 'image/x-icon' } })
   }))
   const icon = () => app.request('/api/assist?icon', jsonPost({ url: 'https://publisher.test' }))
@@ -24,7 +25,37 @@ test('icon assistance only requests the site favicon and rejects invalid or over
   assert.equal((await icon()).status, 204)
   assert.equal((await (await icon()).arrayBuffer()).byteLength, limit)
   assert.equal((await icon()).status, 204)
-  assert.deepEqual(requests, Array(4).fill('https://publisher.test/favicon.ico'))
+  assert.deepEqual(requests, ['/favicon.ico', '/favicon.ico', '/', '/favicon.ico', '/favicon.ico', '/']
+    .map(path => 'https://publisher.test' + path))
+})
+
+test('new and previously saved links can use declared PNGs, embedded PNGs and a linked blog icon', async t => {
+  const example = {
+    'author.test': '<link rel="icon" href="https://cdn.test/logo.png">',
+    'software.test': '<link rel="icon" href="/shared/icon.svg">',
+    'books.test': '<link rel="shortcut icon" href="/theme/pink.png">',
+  }
+  const app = await setup(t, publisher(({ hostname, pathname }) => {
+    if (pathname === '/favicon.ico') return new Response(null, { status: 404 })
+    if (hostname === 'books.test' && pathname === '/') return html(page('Home', '<a href="/blog">Blog</a>'))
+    if (pathname === '/shared/icon.svg') return new Response(
+      '<svg><image href="data:image/png;base64,' + diagram.toString('base64') + '"/></svg>',
+      { headers: { 'content-type': 'image/svg+xml' } })
+    if (pathname === '/theme/pink.png' || (hostname === 'cdn.test' && pathname === '/logo.png')) {
+      return new Response(diagram, { headers: { 'content-type': 'image/png' } })
+    }
+    return html(page('A story', '<p>Enough text to read at home.</p>').replace('</head>', example[hostname] + '</head>'))
+  }))
+  for (const host of Object.keys(example)) {
+    const url = 'https://' + host
+    const response = await app.request('/api/assist?icon', jsonPost({ url }))
+    assert.equal(response.headers.get('content-type'), 'image/png')
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), diagram)
+    const article = await app.request('/api/assist', jsonPost({ url: url + '/story' }))
+    const data = await article.formData()
+    assert.deepEqual(Buffer.from(await data.get('icon').arrayBuffer()), diagram)
+    assert.deepEqual(JSON.parse(data.get('article')).reading.images, [])
+  }
 })
 
 test('one-time assistance returns a private, illustrated Reader copy without a login or cloud save', async t => {

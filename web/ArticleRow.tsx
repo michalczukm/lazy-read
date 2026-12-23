@@ -5,13 +5,12 @@ const threshold = 80
 
 type RowProps = {
   id: string
-  className: string
   add?: () => void
   requestDelete: () => void
   children: ReactNode
 }
 
-export function ArticleRow({ id, className, add, requestDelete, children }: RowProps) {
+export function ArticleRow({ id, add, requestDelete, children }: RowProps) {
   const start = useRef<{ x: number, y: number }>(null)
   const moved = useRef(false)
   const [offset, setOffset] = useState(0)
@@ -36,7 +35,7 @@ export function ArticleRow({ id, className, add, requestDelete, children }: RowP
 
   const ready = Math.abs(offset) >= threshold
   return (
-    <li data-id={id} className={className}
+    <li data-id={id}
       onPointerDown={() => { moved.current = false }}
       onTouchStart={event => {
         if (event.touches.length !== 1 || (event.target as Element).closest('button:not(.article-link)')) {

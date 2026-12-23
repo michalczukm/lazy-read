@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.2",
+    "@floating-ui/dom": "1.8.1",
     "@lazy/theme": "github:michalczukm/lazy-theme#4e03501afe2d0df97eceb3545ba1740f30402e4f",
     "@modelcontextprotocol/server": "2.5.0",
     "defuddle": "0.19.13",

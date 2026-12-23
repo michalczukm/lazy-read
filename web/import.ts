@@ -53,14 +53,7 @@ export async function acquireIcon(origin: string) {
     if (!response.ok) return
     icon = response.status === 204 ? null : await response.blob()
   }
-  if (icon) {
-    const bitmap = await createImageBitmap(icon).catch(() => undefined)
-    if (bitmap) {
-      bitmap.close()
-      return icon
-    }
-  }
-  return { retryAfter: 86_400_000 }
+  return icon
 }
 
 async function assistedCopy(url: string, recover: boolean): Promise<Prepared | null> {
@@ -78,12 +71,19 @@ async function assistedCopy(url: string, recover: boolean): Promise<Prepared | n
     images[path] = blob
   }
   const template = data.get('template')
-  return { title, minutes, copy: { reading, images, missingImages }, fingerprint, blocked: false,
+  const icon = data.get('icon')
+  return { title, minutes, copy: { reading, images, missingImages }, icon: icon instanceof Blob ? icon : null, fingerprint, blocked: false,
     template: typeof template === 'string' ? template : undefined }
 }
 
+const labels = '<p> Open image description Close image description </p>'
+
+export function needsImages(copy: Copy) {
+  return copy.missingImages || copy.reading.html.includes(labels) ||
+    (copy.missingImages === undefined && /<figure>(?:(?!<img|<\/figure>)[\s\S])*<\/figure>/.test(copy.reading.html))
+}
+
 function upgradeDescriptions(copy: Copy, template: string) {
-  const labels = '<p> Open image description Close image description </p>'
   if (!copy.reading.html.includes(labels)) return null
 
   // Only the old empty controls may change. Removing previews restores the old image order.
@@ -161,6 +161,7 @@ export async function acquire(url: string, active: () => Promise<boolean>, recov
     return null
   })
   if (!result) return assisted
+  result.icon ??= assisted?.icon ?? null
   if (assisted && result.template && result.fingerprint && result.fingerprint === assisted.fingerprint) {
     result.copy = fillImages(result.copy, result.template, assisted.copy.images) ?? result.copy
   }

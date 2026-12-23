@@ -25,9 +25,11 @@ Reader shows a note when an image download fails. For missing illustrations, ope
 
 ## Pick a read
 
-New articles enter **Recently saved**. Swipe right on a recently saved row to add it to **Up next**, or drag its handle. Swipe left to open the deletion confirmation. **Cancel** keeps the article in place. Drag again to reorder or move the article back. The **…** menu offers the same actions by keyboard. Each article appears once in Inbox. Saving a link again keeps its place or restores it from Archive.
+New articles enter **Recently saved**. Swipe right or choose **… → Add to Up next**. Use **Reorder** beside **Up next** to move articles with the arrows, then tap **Done**. Choose **… → Unpin** to return an article to **Recently saved**. Each article appears once in Inbox. Saving a link again keeps its place or restores it from Archive.
 
-Rows show source, estimated reading time and age. When a site appears in the list, lazy-read tries its `/favicon.ico` and caches the icon on this device. If the browser blocks the request and Assisted import is on, the helper receives only the site address. A site initial stands in for missing icons. Pasted text uses a document icon.
+Swipe left or choose **… → Delete** to open the confirmation. **Undo** reverses the latest list change for six seconds. Each confirmed deletion has its own six-second window, even if you make another change. The device keeps the article and its reading progress until the window closes. If you close the app first, it finishes pending deletions when you return.
+
+Article titles appear above the source, estimated reading time and age. Lazy-read checks the icon declared by the publisher during download and caches it on this device. For older saves it tries `/favicon.ico`. When the browser blocks that request and Assisted import is on, the helper receives only the site address. It can check the public homepage and a linked blog index for an icon. A site initial stands in for missing icons. Pasted text uses a document icon.
 
 **Available offline** means the saved copy is on the device. Some publisher images may be missing. Open illustrated articles to check them before going offline. **Text only** means images are missing. **Online only** needs a connection. Search covers both collections and tolerates typos and omitted Polish accents in titles.
 

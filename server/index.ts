@@ -1,6 +1,5 @@
 import { publicUrl } from "./url";
-import { deviceCopy } from "../content/extract";
-import { favicon } from "../content/images";
+import { deviceCopy, discoverIcon } from "../content/extract";
 import { maxMetadataLength } from "../content/text";
 import { fetchRemote } from "./remote";
 import { z } from "zod";
@@ -82,7 +81,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     if (!check.success) return error(429, "Too many imports. Try again in a minute.");
     if (icon) {
       if (url.href !== url.origin + "/") return error(400, "Send only the site address.");
-      const image = await favicon(url.origin, fetchRemote).catch(() => null);
+      const image = await discoverIcon(url.origin, fetchRemote).catch(() => null);
       return image ? new Response(image) : new Response(null, { status: 204 });
     }
     const result = await deviceCopy(url.href, fetchRemote).catch(() => null);
@@ -91,6 +90,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     const data = new FormData();
     data.set("article", JSON.stringify({ title, minutes, reading: copy.reading, missingImages: copy.missingImages, fingerprint }));
     if (searchParams.has("images") && result.template) data.set("template", result.template);
+    if (result.icon) data.set("icon", result.icon, "icon");
     for (const [path, image] of Object.entries(copy.images)) data.set(path, image, "image");
     return new Response(data);
   }
