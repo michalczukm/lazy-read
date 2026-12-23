@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Archive, ArrowLeft } from 'lucide-react'
-import type { Article, Reading, Progress } from '../shared'
+import type { Article } from '../shared'
 import { openReading } from './offline'
 import { messageFor } from './api'
 import { organize } from './library'
@@ -39,7 +39,7 @@ export function Reader({ article, back, appearance, refresh, offline }: ReaderPr
   const [settings, setSettings] = useState(false)
   const [size, setSize] = useState(() => Number(localStorage.getItem('textSize')) || 110)
   const [spacing, setSpacing] = useState(() => Number(localStorage.getItem('spacing')) || 160)
-  const [reading, setReading] = useState<Reading & { progress: Progress }>()
+  const [reading, setReading] = useState<Awaited<ReturnType<typeof openReading>>>()
   const prose = useReadingPosition(article, reading?.progress, setHidden)
   const markup = useMemo(() => ({ __html: reading?.html || '' }), [reading])
   useEffect(() => {
@@ -103,6 +103,7 @@ export function Reader({ article, back, appearance, refresh, offline }: ReaderPr
             {reading.byline && reading.byline + ' · '}
             {article.url && new URL(article.url).hostname + ' · '}{article.minutes} min read
           </p>
+          {reading.missingImages && <p className="lazy-note">Some images are missing. Try “Download images” from the article menu.</p>}
           <div ref={prose} className="prose" dangerouslySetInnerHTML={markup} />
         </article>
       ) : <p role="status">Opening article…</p>}

@@ -63,18 +63,18 @@ export function imageBudget() {
 
 export async function collectImages(
   reading: Reading, urls: string[], fetchSource: FetchSource,
-  save: (index: number, bytes: Uint8Array<ArrayBuffer>, type: string) => Promise<string>,
+  save: (index: number, bytes: Uint8Array<ArrayBuffer>, type: string) => Promise<string>, order: number[],
 ) {
   const sources: string[] = [];
   const deadline = AbortSignal.timeout(10_000);
-  const pending = urls.entries();
+  const pending = order.values();
   let remaining = maxTotalBytes;
   let blocked = false;
   async function download() {
-    for (const [index, url] of pending) {
+    for (const index of pending) {
       if (deadline.aborted || !remaining) break;
       try {
-        const { bytes, type } = await fetchSource(url, Object.keys(signatures), Math.min(maxImageBytes, remaining), deadline);
+        const { bytes, type } = await fetchSource(urls[index], Object.keys(signatures), Math.min(maxImageBytes, remaining), deadline);
         if (bytes.length > remaining || !validImage(type, bytes)) continue;
         remaining -= bytes.length;
         sources[index] = await save(index, bytes, type);
@@ -90,7 +90,11 @@ export async function collectImages(
 
 export function applyImages(reading: Reading, sources: string[]) {
   reading.images = sources.filter(Boolean);
-  reading.html = reading.html.replace(/<span data-image="(\d+)">([^<]*)<\/span>/g, (_, index, alt) =>
-    sources[index] ? `<img src="${sources[index]}" alt="${alt}">` : alt
-  );
+  let missing = false;
+  reading.html = reading.html.replace(/<span data-image="(\d+)">([^<]*)<\/span>/g, (_, index, alt) => {
+    if (sources[index]) return `<img src="${sources[index]}" alt="${alt}">`;
+    missing = true;
+    return alt;
+  });
+  return missing;
 }

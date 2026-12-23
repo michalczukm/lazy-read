@@ -36,7 +36,7 @@ const direct: FetchSource = async (source, types, maxBytes, signal = AbortSignal
   })
   const image = types[0].startsWith('image/')
   const result = await readResponse(url, response, types, image ? sourceLimit : maxBytes)
-  if (response.status === 403) throw new TypeError('Access denied')
+  if (response.status === 403 || (image && response.status === 204)) throw new TypeError('Download blocked')
   if (!result) throw new Error('Article unavailable')
   if (result.bytes.length > maxBytes) {
     const resized = await fitImage(result.bytes, result.type)

@@ -197,3 +197,56 @@ test('retrying an interrupted legacy download cleans only the old attempt when R
   assert.deepEqual(await storedImages(app, 1), [path.slice('/api/media/'.length)])
   assert.equal((await owner.get(path)).status, 200)
 })
+
+test('public Flourish previews and local descriptions survive the image limit without running embeds', async t => {
+  const calls = []
+  const photos = Array.from({ length: 8 }, (_, i) => `<img src="/photo-${i}" alt="Photo ${i}">`).join('')
+  const chart = (id, description) => `
+    <div class="upHtmlApp"><div class="up-html-app">
+      <div class="flourish-embed" data-src="visualisation/${id}?1748157"><script src="https://public.flourish.studio/resources/embed.js"></script></div>
+    </div></div>
+    <div class="upArticleReference"><span class="up-article-reference">
+      <button aria-controls="repeated">Open image description Close image description</button>
+      <div id="repeated" class="up-article-reference__content" aria-hidden="true" inert><span>${description}</span></div>
+    </span></div>`
+  const body = page('Survey', `<p>Before the results.</p>${photos}
+    ${chart(123, 'Rates fell from 50% to 30%.')}${chart(456, 'The <b>second</b> measure grew.')}
+    <div class="flourish-embed" data-src="visualisation/123/../../private"></div>
+    <img alt="Capacity diagram" src="/capacity.png"><p>After the results.</p>`)
+  const app = await setup(t, publisher(u => {
+    if (u.pathname === '/reading') return html(body)
+    calls.push(u.href)
+    if (u.pathname === '/visualisation/123/thumbnail') return Response.redirect('https://public.flourish.studio/preview.jpg')
+    if (u.pathname === '/visualisation/456/thumbnail') return new Response(null, { status: 204 })
+    return new Response(diagram, { headers: { 'content-type': 'image/png' } })
+  }))
+  const { reading, missingImages } = await assist(app, url)
+  assert.equal(missingImages, true)
+  assert.equal(reading.images.length, 7)
+  assert.match(reading.html, /Before the results.*Photo 7.*<img [^>]+alt="Chart">.*View on Flourish.*Rates fell.*The second measure grew.*alt="Capacity diagram".*After the results/s)
+  assert.doesNotMatch(reading.html, /Open image description|Close image description|<script|<iframe|data-src|thumbnail/)
+  assert.match(reading.html, /href="https:\/\/public\.flourish\.studio\/visualisation\/456\/"/)
+  assert.equal(calls.length, 9)
+  assert.ok(calls.includes('https://public.flourish.studio/visualisation/123/thumbnail'))
+  assert.ok(calls.includes('https://publisher.test/capacity.png'))
+  assert.ok(!calls.some(path => /private|embed.js|photo-[567]/.test(path)))
+  await assertLinksOnly(app)
+})
+
+test('a publisher preview keeps its own description without a second chart download', async t => {
+  const calls = []
+  const app = await setup(t, publisher(u => {
+    if (u.pathname === '/reading') return html(page('Costs', `
+      <p>The annual cost of the program.</p>
+      <div class="flourish-embed" data-src="visualisation/123">
+        <noscript><img src="/preview.png" alt="Costs doubled in May"></noscript>
+      </div>
+      <p>Source and methodology.</p>`))
+    calls.push(u.href)
+    return new Response(diagram, { headers: { 'content-type': 'image/png' } })
+  }))
+  const { reading, missingImages } = await assist(app, url)
+  assert.deepEqual(calls, ['https://publisher.test/preview.png'])
+  assert.match(reading.html, /<img [^>]+alt="Costs doubled in May">.*View on Flourish/s)
+  assert.equal(missingImages, false)
+})
