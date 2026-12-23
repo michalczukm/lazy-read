@@ -144,8 +144,10 @@ export function matchesSnapshot(device: DeviceLibrary, expected: DeviceSnapshot)
 export async function replaceLibrary(
   data: Snapshot, expiresAt = 0, check?: (device: DeviceLibrary) => void,
 ): Promise<void> {
+  let previous: Article[] = []
   await updateLibrary((device, copies) => {
     check?.(device)
+    previous = device.articles
     device.articles = data.articles
     device.expiresAt = expiresAt
     device.outbox = []
@@ -157,7 +159,7 @@ export async function replaceLibrary(
       }),
     ])
   }, expiresAt ? crypto.randomUUID() : undefined)
-  await clearIcons().catch(() => {})
+  forgetIcons(previous.map(article => article.url).filter(Boolean), data.articles)
   forgetPositions()
 }
 
