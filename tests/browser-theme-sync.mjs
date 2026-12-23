@@ -9,6 +9,16 @@ const laptop = await login(app)
 const themeResponse = () => browser('wait', '--fn',
   `performance.getEntriesByType('resource').some(r => r.name.endsWith('/api/theme'))`)
 
+async function fillThemeStorage() {
+  await evaluate(`(() => {
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'readingTheme') throw new DOMException('Device full', 'QuotaExceededError')
+      return set.call(this, key, value)
+    }
+  })()`)
+}
+
 async function synced(version, active, preferredDark = active) {
   let theme
   for (let i = 0; i < 50; i++) {
@@ -28,6 +38,11 @@ try {
   assert.equal(await laptop.theme(), null)
   await click('Settings')
   await click('Light')
+  await synced(1, 'light', 'dark')
+  await evaluate('performance.clearResourceTimings()')
+  await click('Light')
+  await click('Sync now')
+  await themeResponse()
   await synced(1, 'light', 'dark')
   await browser('set', 'offline', 'on')
   await click('Nord')
@@ -94,6 +109,20 @@ try {
   await browser('set', 'offline', 'off')
   await see('Could not sync')
   await synced(9, 'nord')
+  await browser('network', 'unroute')
+
+  await browser('set', 'offline', 'on')
+  await click('Settings')
+  await click('Gruvbox Dark')
+  await fillThemeStorage()
+  await click('Dracula')
+  await browser('set', 'offline', 'off')
+  await synced(10, 'dracula')
+  await browser('reload')
+  await themeResponse()
+  await click('Settings')
+  await selectedTheme('Dracula')
+  await synced(10, 'dracula')
   console.log('Offline choices, competing themes, delayed responses and paused sync passed.')
 } finally {
   await browser('close')
@@ -112,13 +141,7 @@ try {
   assert.equal(await owner.theme(), null)
   await browser('set', 'offline', 'on')
   await click('Dark mode')
-  await evaluate(`(() => {
-    const set = Storage.prototype.setItem
-    Storage.prototype.setItem = function (key, value) {
-      if (key === 'readingTheme') throw new DOMException('Device full', 'QuotaExceededError')
-      return set.call(this, key, value)
-    }
-  })()`)
+  await fillThemeStorage()
   await click('Sign out')
   await browser('wait', 'input[type=password]')
   await evaluate('performance.clearResourceTimings()')

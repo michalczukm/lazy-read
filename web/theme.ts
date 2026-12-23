@@ -26,6 +26,12 @@ function save(choice: DeviceTheme) {
     localStorage.setItem('readingTheme', JSON.stringify(choice))
     unsaved = undefined
   } catch {
+    // A stale pending write or a previous session’s version can overwrite Cloud on reload.
+    const previous = stored()
+    if (previous.opId || previous.version > choice.version) {
+      localStorage.removeItem('appearance')
+      localStorage.removeItem('readingTheme')
+    }
     unsaved = choice
   }
   window.dispatchEvent(new Event('themechange'))
@@ -35,11 +41,6 @@ export function detachTheme() {
   const { active, preferredDark, version, opId } = stored()
   if (!version && !opId) return
   save({ active, preferredDark, version: 0, opId: isLocal() ? crypto.randomUUID() : undefined })
-  if (unsaved) {
-    // A full device must not replay the previous session’s write after sign-out.
-    localStorage.removeItem('readingTheme')
-    localStorage.removeItem('appearance')
-  }
 }
 
 function subscribe(update: () => void) {
@@ -63,6 +64,7 @@ export function useTheme() {
 
 export function chooseTheme(theme: Theme | 'toggle') {
   const current = stored()
+  if (theme === current.active && current.version > 0 && !current.opId) return
   const active = theme === 'toggle' ? (current.active === 'light' ? current.preferredDark : 'light') : theme
   const preferredDark = active === 'light' ? current.preferredDark : active
   save({ active, preferredDark, version: current.version, opId: current.opId ?? crypto.randomUUID() })
