@@ -34,24 +34,27 @@ export async function saveArticle(
   const url = publicUrl(input);
   if (!url) return false;
   const id = device?.id ?? crypto.randomUUID();
-  const startedAt = Date.now();
-  const createdAt = device?.createdAt ?? startedAt;
+  const now = Date.now();
+  const createdAt = device?.createdAt ?? now;
   const key = normalizedUrl(url);
   const save = env.DB.prepare(`
-    INSERT INTO articles (id, url, normalizedUrl, createdAt, status, startedAt, position)
-    SELECT ?, ?, ?, ?, ?, ?, coalesce(?, (SELECT max(?, coalesce(max(position), 0) + 1) FROM articles))
+    INSERT INTO articles (id, url, normalizedUrl, createdAt, position)
+    SELECT ?, ?, ?, ?, coalesce(?, (SELECT max(?, coalesce(max(position), 0) + 1) FROM articles))
     WHERE ${unseen} AND ? NOT IN (SELECT id FROM articles) AND ? NOT IN (SELECT id FROM retiredArticles)
     ON CONFLICT(normalizedUrl) DO UPDATE SET archived = 0, position = excluded.position
     WHERE articles.archived = 1
-    RETURNING id
-  `).bind(id, url.href, key, createdAt, device ? "failed" : "preparing", device ? null : startedAt,
-    device?.createdAt ?? null, startedAt, device?.opId ?? null, id, id);
-  const [change, , replay] = await env.DB.batch<{ id: string }>([
-    save, ...device ? receipt(env.DB, device.opId, id, key) : [],
+  `).bind(id, url.href, key, createdAt, device?.createdAt ?? null, now, device?.opId ?? null, id, id);
+  if (device) {
+    const [, , replay] = await env.DB.batch<{ id: string }>([save, ...receipt(env.DB, device.opId, id, key)]);
+    return replay.results[0].id;
+  }
+  const [, cleanup, attempt] = await env.DB.batch<Attempt>([
+    save, ...claimPreparation(env.DB, "normalizedUrl", key),
   ]);
-  const saved = change.results[0]?.id;
-  if (!device && saved === id) ctx.waitUntil(prepare(env.DB, id, url.href, startedAt));
-  return replay?.results[0].id ?? id;
+  if (cleanup.meta.changes) ctx.waitUntil(cleanupImages(env));
+  const saved = attempt.results[0];
+  if (saved) ctx.waitUntil(prepare(env.DB, saved));
+  return saved?.id ?? id;
 }
 
 export async function saveMetadata(db: D1Database, op: {
@@ -77,24 +80,30 @@ export function queueImageCleanup(db: D1Database, match: string) {
   `);
 }
 
-export async function retryArticle(env: Env, id: string, ctx: ExecutionContext, opId: string | null = null) {
+type Attempt = { id: string, url: string, startedAt: number };
+
+function claimPreparation(db: D1Database, field: "id" | "normalizedUrl", value: string, opId: string | null = null) {
   const now = Date.now();
-  const match = `id = ? AND reader IS NULL AND (status = 'failed' OR ${stalled}) AND ${unseen}`;
-  const args = [id, now - attemptLifetime, opId];
-  const [, retry, , replay] = await env.DB.batch<{ id: string, url: string, startedAt: number }>([
-    queueImageCleanup(env.DB, match).bind(...args),
-    env.DB.prepare(`
+  const match = `${field} = ? AND reader IS NULL AND (status = 'failed' OR ${stalled}) AND ${unseen}`;
+  const args = [value, now - attemptLifetime, opId];
+  return [
+    queueImageCleanup(db, match).bind(...args),
+    db.prepare(`
       UPDATE articles SET status = 'preparing', startedAt = max(?, coalesce(startedAt + 1, 0))
-      WHERE ${match} RETURNING url, startedAt
+      WHERE ${match} RETURNING id, url, startedAt
     `).bind(now, ...args),
+  ];
+}
+
+export async function retryArticle(env: Env, id: string, ctx: ExecutionContext, opId: string | null = null) {
+  const [cleanup, retry, , replay] = await env.DB.batch<Attempt>([
+    ...claimPreparation(env.DB, "id", id, opId),
     ...opId ? receipt(env.DB, opId, id) : [],
   ]);
+  if (cleanup.meta.changes) ctx.waitUntil(cleanupImages(env));
   const attempt = retry.results[0];
-  if (attempt) {
-    ctx.waitUntil(cleanupImages(env));
-    ctx.waitUntil(prepare(env.DB, id, attempt.url, attempt.startedAt));
-  }
-  return replay?.results[0].id ?? (attempt ? id : false);
+  if (attempt) ctx.waitUntil(prepare(env.DB, attempt));
+  return replay?.results[0].id ?? attempt?.id ?? false;
 }
 
 export async function readArticle(db: D1Database, id: string) {
@@ -107,14 +116,15 @@ export async function readArticle(db: D1Database, id: string) {
   return { images: [], ...JSON.parse(reader), progress };
 }
 
-async function prepare(db: D1Database, id: string, url: string, startedAt: number) {
+async function prepare(db: D1Database, { id, url, startedAt }: Attempt) {
   const match = "id = ? AND startedAt = ? AND status = 'preparing' AND reader IS NULL";
   try {
     const { title, minutes } = await extract(url, fetchRemote);
     await db.prepare(`
-      UPDATE articles SET status = 'ready', title = ?, minutes = ?, remainingMinutes = min(remainingMinutes, ?)
+      UPDATE articles SET status = 'ready', title = coalesce(nullif(title, ''), ?1), minutes = coalesce(minutes, ?2),
+        remainingMinutes = min(remainingMinutes, coalesce(minutes, ?2))
       WHERE ${match}
-    `).bind(title, minutes, minutes, id, startedAt).run();
+    `).bind(title, minutes, id, startedAt).run();
   } catch {
     await db.prepare(`UPDATE articles SET status = 'failed' WHERE ${match}`).bind(id, startedAt).run();
   }

@@ -78,7 +78,10 @@ test('a ChatGPT connection survives migration with its original expiry', async t
 })
 
 test('saving again keeps the same queue item and restores it from the archive', async t => {
-  const app = await setup(t, withChatGPT())
+  let available = false
+  const app = await setup(t, withChatGPT(publisher(() => available
+    ? html(page('Recovered', '<p>The article is available again.</p>'))
+    : new Response(null, { status: 404 }))))
   const owner = await login(app)
   const client = await connect(t, app)
   const url = 'https://publisher.test/article?private=value'
@@ -90,18 +93,27 @@ test('saving again keeps the same queue item and restores it from the archive', 
   }
 
   await save(url)
-  const [article] = (await owner.library()).articles
+  const article = await prepared(owner, url)
+  assert.equal(article.status, 'failed')
   assert.equal(article.url, url)
   await owner.post('/api/articles', { url: 'https://publisher.test/second' })
+  await prepared(owner, 'https://publisher.test/second')
   const ids = async () => (await owner.library()).articles.filter(a => !a.archived).map(a => a.id)
   const before = await ids()
   assert.equal(before.length, 2)
   await save(url + '&utm_source=chat#part')
+  assert.equal((await prepared(owner, url)).status, 'failed')
   assert.deepEqual(await ids(), before)
   await owner.post('/api/organize', { action: 'archive', id: article.id })
   assert.deepEqual(await ids(), [before[0]])
+  available = true
   await save(url)
   assert.deepEqual(await ids(), [article.id, before[0]])
+  const recovered = await prepared(owner, url)
+  assert.equal(recovered.title, 'Recovered')
+  const list = await client.callTool({ name: 'list_queue', arguments: { maxMinutes: 1 } })
+  assert.deepEqual(list.structuredContent.articles.map(a => a.title), ['Recovered'])
+  await assertLinksOnly(app)
 })
 
 test('invalid input and storage failures do not expose credentials or internals', async t => {

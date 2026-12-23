@@ -246,7 +246,9 @@ test('an unfinished link transfers as unavailable until the owner retries', asyn
   assert.equal(unavailable.status, 'failed')
   assert.equal((await owner.get('/api/articles/' + unavailable.id)).status, 404)
   assert.equal((await owner.post('/api/articles/' + unavailable.id + '/retry')).status, 200)
-  assert.equal((await prepared(owner, body.article.url)).status, 'ready')
+  const recovered = await prepared(owner, body.article.url)
+  assert.equal(recovered.status, 'ready')
+  assert.equal(recovered.title, body.article.title)
   await assertLinksOnly(app)
 })
 
