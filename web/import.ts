@@ -69,21 +69,26 @@ function fillImages(local: Prepared, assisted: Prepared) {
   if (hasArticleText(reading.html) && portableBytes(reading) <= maxReadingBytes) local.copy = { reading, images }
 }
 
+async function checkConnection() {
+  // A cold offline launch can report online until the network changes.
+  await fetch('/', {
+    method: 'HEAD', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(5000),
+  })
+}
+
 export async function acquire(url: string, active: () => Promise<boolean>) {
   const started = session()
   const allowed = assistanceEnabled()
   const result = await onDevice(url).catch(() => null)
   if (result && !result.template) return result
-  if (!allowed || !await active() || !navigator.onLine || !assistanceEnabled() || session() !== started) return result
+  if (!await active() || !navigator.onLine || session() !== started) return result
+  if (!allowed || !assistanceEnabled()) {
+    if (!result) await checkConnection()
+    return result
+  }
   const assisted = await assistedCopy(url).catch(async error => {
     if (error instanceof ApiError) throw error
-    if (!result && error instanceof TypeError && navigator.onLine) {
-      // A cold offline launch can report online until the network changes.
-      const reachable = await fetch('/', {
-        method: 'HEAD', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(5000),
-      }).catch(() => null)
-      if (!reachable) throw error
-    }
+    if (!result && error instanceof TypeError && navigator.onLine) await checkConnection()
     return null
   })
   if (!result) return assisted

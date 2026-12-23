@@ -31,7 +31,12 @@ try {
     const send = window.fetch
     const blocked = new Promise(resolve => { window.release = resolve })
     window.fetch = async (...args) => {
-      if (args[0] === '/api/sync') await blocked
+      if (args[0] === '/api/sync') {
+        await blocked
+        if (JSON.parse(args[1].body).action === 'metadata') {
+          await new Promise(resolve => { window.resumeMetadata = resolve })
+        }
+      }
       return send(...args)
     }
   })()`)
@@ -46,10 +51,16 @@ try {
   assert.equal(remote.title, edition)
   await click('First edition')
   await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
+  await evaluate('window.release()')
+  await browser('wait', '--fn', '!!window.resumeMetadata')
+  await click('Back')
+  await browser('wait', '[data-id="' + localId + '"]')
+  await click('First edition')
+  await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
   await evaluate(`(() => {
     window.reader = document.querySelector('.prose')
     scrollBy(0, window.reader.querySelectorAll('p')[11].getBoundingClientRect().top - 70)
-    window.release()
+    window.resumeMetadata()
   })()`)
   await waitForArticle(owner, a => a.id === remote.id && a.progress.paragraph > 0)
   assert.ok(await evaluate(`document.querySelector('.prose') === window.reader && window.scrollY > 0`))

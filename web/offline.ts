@@ -2,7 +2,7 @@ import { openDB, type DBSchema, type IDBPObjectStore } from 'idb'
 import type { Article, Library, Progress, Reading } from '../shared'
 import type { Change } from './library'
 import { canSync, isLocal, locked, session } from './session'
-import { forgetPositions, localProgress, pendingProgress } from './progress'
+import { deviceId, forgetPositions, localProgress, pendingProgress } from './progress'
 import { api, ApiError, request } from './api'
 
 export type DeviceLibrary = Library & { revision?: number, outbox: (Change & { opId: string })[] }
@@ -211,7 +211,12 @@ export async function syncCopies(
 }
 
 export async function openReading(article: Article, urls: string[]): Promise<Reading & { progress: Progress }> {
-  const copy = await savedCopy(article)
+  let copy = await savedCopy(article)
+  if (!copy && article.linkOnly) {
+    // Cloud may have reassigned the ID before the updated Inbox reaches the screen.
+    const current = (await savedLibrary())?.articles.find(a => deviceId(a) === deviceId(article))
+    if (current) copy = await savedCopy(current)
+  }
   if (copy) {
     let html = copy.reading.html
     for (const [path, blob] of Object.entries(copy.images)) {

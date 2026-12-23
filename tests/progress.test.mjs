@@ -27,6 +27,15 @@ test('time remaining includes definitions beyond the last paragraph and excludes
   assert.equal((await owner.library()).articles[0].remainingMinutes, 11)
 })
 
+test('a position inside a quotation counts only its remaining text and the following blocks', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const quote = '<blockquote><p>' + 'Past '.repeat(440) + '</p><p>' + 'Here '.repeat(120) + '</p></blockquote>'
+  const { id } = await app.seedLegacy(url, 'Guide', quote + '<p>' + 'Next '.repeat(120) + '</p>')
+  await owner.post('/api/articles/' + id + '/progress', { base: 0, paragraph: 3 })
+  assert.equal((await owner.library()).articles[0].remainingMinutes, 2)
+})
+
 test('a second device resumes at the saved paragraph even after a repeated save', async t => {
   const { app, owner, article, path, progress } = await reading(t)
   const phone = await login(app)

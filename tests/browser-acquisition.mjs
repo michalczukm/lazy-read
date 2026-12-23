@@ -75,7 +75,19 @@ try {
   await see('Waiting for connection')
   assert.equal(direct.length, 3)
   assert.deepEqual(assisted, [])
+  await evaluate(`(() => {
+    const send = window.fetch
+    window.fetch = (...args) => {
+      if (args[1]?.method !== 'HEAD') return send(...args)
+      window.fetch = send
+      window.probe = args
+      return Promise.reject(new TypeError('Still offline'))
+    }
+  })()`)
   await browser('set', 'offline', 'off')
+  await see('Download interrupted')
+  assert.deepEqual(await evaluate('[window.probe[0], window.probe[1].credentials]'), ['/', 'omit'])
+  await evaluate("window.dispatchEvent(new Event('online'))")
   await see('Reader unavailable')
   assert.equal(direct.at(-1).path, '/denied')
   assert.deepEqual(assisted, [])
@@ -87,7 +99,7 @@ try {
   await click('Retry')
   await see('The lighthouse')
   assert.deepEqual(assisted, ['/denied'])
-  assert.deepEqual(direct.slice(3).map(r => r.path), ['/denied', '/denied'])
+  assert.deepEqual(direct.slice(3).map(r => r.path), ['/denied', '/denied', '/denied'])
   await browser('set', 'offline', 'on')
   await see('Links will download')
   await save('https://publisher.test/gallery')

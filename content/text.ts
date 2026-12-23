@@ -35,9 +35,9 @@ function wordsIn(node: ReadingNode): number {
 
 export function minutesFrom(root: ReadingNode, start?: ReadingNode) {
   if (!start) return null;
-  let words = 0;
+  let words = wordsIn(start);
   for (let level: ReadingNode | null = start; level && level !== root; level = level.parentNode) {
-    for (let node: ReadingNode | null = level; node; node = node.nextSibling) words += wordsIn(node);
+    for (let node = level.nextSibling; node; node = node.nextSibling) words += wordsIn(node);
   }
   return readingMinutes(words);
 }
