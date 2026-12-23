@@ -34,7 +34,9 @@ function library() {
 
 test('a portable ZIP preserves the Inbox, Up next, Archive, paragraphs and illustrations without session data', async () => {
   const snapshot = library()
-  const file = await exportBackup({ ...snapshot, session: 'private', outbox: [{ opId: 'private' }] })
+  const [note, web] = snapshot.articles
+  const articles = [note, { ...web, captureId: 'private', linkOnly: true }]
+  const file = await exportBackup({ ...snapshot, articles, session: 'private', outbox: [{ opId: 'private' }] })
   assert.equal(file.type, 'application/zip')
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()))
   assert.equal(JSON.parse(new TextDecoder().decode(entries['manifest.json'])).version, 1)

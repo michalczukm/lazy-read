@@ -40,7 +40,7 @@ try {
   await click('Archive')
   await browser('wait', '--fn', 'document.querySelector("main li")?.innerText.includes("Available offline")')
   await click('Inbox')
-  await evaluate('performance.clearResourceTimings()')
+  await evaluate("navigator.locks.request('lazy-read-sync', () => performance.clearResourceTimings())")
   await click('Search')
   await search('LODZ')
   assert.deepEqual(await titles(), ['A weekend in Łódź'])

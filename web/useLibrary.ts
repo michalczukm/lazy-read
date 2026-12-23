@@ -109,7 +109,7 @@ export function useLibrary() {
       if (error instanceof DOMException && error.name === 'QuotaExceededError') {
         setError('Could not save this article. Check your storage.')
       } else {
-        setError(error instanceof ApiError ? error.message : 'Download interrupted. Will retry when connected.')
+        setError(message => message || (error instanceof ApiError ? error.message : 'Download interrupted. Will retry when connected.'))
         timer = window.setTimeout(refresh, 60_000)
       }
     })

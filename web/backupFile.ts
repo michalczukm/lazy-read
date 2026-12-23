@@ -72,7 +72,8 @@ export async function exportBackup({ articles, copies }: Snapshot) {
     files[name] = bytes
   }
 
-  addJson('manifest.json', manifest.parse({ version: 1, articles }))
+  const portable = articles.map(({ linkOnly, captureId, ...article }) => article)
+  addJson('manifest.json', manifest.parse({ version: 1, articles: portable }))
   for (const [index, article] of articles.entries()) {
     if (article.status !== 'ready') continue
     const { reading: stored, images } = copies[article.id]

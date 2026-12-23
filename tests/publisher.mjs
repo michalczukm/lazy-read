@@ -39,14 +39,18 @@ export function publisher(serve, address = () => '93.184.216.34') {
   }
 }
 
-export async function prepared(owner, url) {
-  for (let i = 0; i < 80; i++) {
+export async function waitForArticle(owner, match) {
+  for (let i = 0; i < 100; i++) {
     const { articles } = await owner.library()
-    const article = articles.find(item => item.url === url)
-    if (article && article.status !== 'preparing') return article
-    await delay(25)
+    const article = articles.find(match)
+    if (article) return article
+    await delay(50)
   }
-  throw new Error('Article did not finish preparing')
+  throw new Error('Article did not reach the expected state')
+}
+
+export function prepared(owner, url) {
+  return waitForArticle(owner, item => item.url === url && item.status !== 'preparing')
 }
 
 export const technical = page('A guide to article parsing', `

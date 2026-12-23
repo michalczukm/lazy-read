@@ -5,7 +5,7 @@ import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 import { connect } from './mcp.mjs'
 import { register } from './oauth.mjs'
-import { html, page, prepared, publisher } from './publisher.mjs'
+import { html, page, prepared, publisher, waitForArticle } from './publisher.mjs'
 
 test('an offline move wins over an MCP reorder and both devices keep their saves', async t => {
   const app = await serve(publisher(url => html(page(url.pathname.slice(1), '<p>Cloud article text.</p>'))))
@@ -69,6 +69,7 @@ test('an offline move wins over an MCP reorder and both devices keep their saves
   await browser('wait', '[aria-label="Phone"]')
   assert.deepEqual(await titles(), ['Second', 'First', 'Third', 'Desktop', 'Phone'])
 
+  await waitForArticle(owner, a => a.title === 'Phone')
   const synced = await tool('get_up_next')
   assert.deepEqual(synced.ids, [second, first, third])
   const suggestion = await tool('list_queue', { maxMinutes: 15, limit: 1 })

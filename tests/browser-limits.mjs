@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { browser, click, evaluate, save, signIn, see } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
-import { illustration, publisher } from './publisher.mjs'
+import { illustration, publisher, waitForArticle } from './publisher.mjs'
 
 const app = await serve(publisher(illustration))
 
@@ -23,8 +23,7 @@ try {
   assert.deepEqual((await owner.library()).articles, [])
   await browser('set', 'offline', 'off')
   await browser('wait', '--fn', '/Seasons in the valley|Could not sync/.test(document.body.innerText)')
-  await browser('wait', '--fn', `fetch('/api/library').then(r => r.json()).then(data =>
-    data.articles[0]?.title === "Seasons in the valley")`)
+  await waitForArticle(owner, a => a.title === 'Seasons in the valley')
   const { articles } = await owner.library()
   assert.deepEqual(articles.map(a => a.title), ['Seasons in the valley', 'Quotations'])
   const copy = await (await owner.get('/api/articles/' + articles[1].id)).json()

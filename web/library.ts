@@ -213,6 +213,7 @@ export async function syncCloud(active: () => boolean) {
         if (!incoming.has(id)) void copies.delete(id)
       }
       device.expiresAt = remote.expiresAt
+      const downloaded = new Set(await copies.getAllKeys())
       device.articles = await Promise.all(remote.articles.map(async article => {
         const { id, contentVersion } = article
         const local = previous.get(id)
@@ -226,7 +227,9 @@ export async function syncCloud(active: () => boolean) {
             if (copy) await copies.put({ ...copy, contentVersion }, id)
           }
         }
-        if (article.linkOnly && local.status === 'ready' && !await copies.getKey(id)) return deviceArticle(article)
+        if (article.linkOnly && local.status === 'ready' && !downloaded.has(id)) {
+          return deviceArticle({ ...article, captureId: local.captureId })
+        }
         return deviceArticle(article, local)
       }))
     })

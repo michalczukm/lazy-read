@@ -74,7 +74,7 @@ Inspect migrations before merging. If a release fails, fix the cause and rerun t
 
 The move to device downloads requires no database changes. Keep the existing private R2 bucket and D1 content. They provide recovery for articles whose publishers have since removed them. New web saves and transfers retain only links and library metadata in Cloud. Pasted notes continue to sync in full.
 
-After updating, close and reopen older installations to pick up the new app. Verify that a previously stored article and its images still open with the publisher unavailable. Before any future removal of hosted copies, export a complete ZIP, restore it into a separate Local library and check the text and illustrations offline. Retain the hosted copies until the owner has verified recovery and chosen to remove them.
+After updating, close and reopen older installations to pick up the new app. Use **Retry** on any links saved by an older app that still show **Reader unavailable**. Verify that a previously stored article and its images still open with the publisher unavailable. Before any future removal of hosted copies, export a complete ZIP, restore it into a separate Local library and check the text and illustrations offline. Retain the hosted copies until the owner has verified recovery and chosen to remove them.
 
 ## Release checks
 

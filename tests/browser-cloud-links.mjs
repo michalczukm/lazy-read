@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { browser, click, evaluate, save, see, signIn } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
-import { assertLinksOnly, html, illustrated, illustration, prepared, publisher } from './publisher.mjs'
+import { assertLinksOnly, html, illustrated, illustration, prepared, publisher, waitForArticle } from './publisher.mjs'
 
 const url = 'https://publisher.test/reading'
 let edition = 'First edition'
@@ -51,7 +51,7 @@ try {
     scrollBy(0, window.reader.querySelectorAll('p')[11].getBoundingClientRect().top - 70)
     window.release()
   })()`)
-  await browser('wait', '--fn', `fetch('/api/library').then(r => r.json()).then(data => data.articles[0].progress.paragraph > 0)`)
+  await waitForArticle(owner, a => a.id === remote.id && a.progress.paragraph > 0)
   assert.ok(await evaluate(`document.querySelector('.prose') === window.reader && window.scrollY > 0`))
   await evaluate("document.querySelector('[aria-label=Back]').click()")
   await browser('wait', '[data-id="' + remote.id + '"]')
@@ -89,6 +89,35 @@ try {
   await click('First edition')
   await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
   assert.equal(requests.length, total)
+  await click('Back')
+
+  const during = url + '?edition=late'
+  const id = crypto.randomUUID()
+  const saved = await owner.post('/api/sync', {
+    action: 'save', id, opId: crypto.randomUUID(), url: during, createdAt: Date.now(),
+  })
+  assert.equal(saved.status, 200)
+  edition = 'Last available copy'
+  await evaluate(`(() => {
+    const send = window.fetch
+    let received
+    const response = new Promise(resolve => { received = resolve })
+    window.fetch = async (...args) => {
+      if (args[0] === '/api/sync') await response
+      if (args[0] !== '/api/assist') return send(...args)
+      const result = await send(...args)
+      received()
+      await new Promise(resolve => { window.complete = resolve })
+      return result
+    }
+  })()`)
+  await save(during + '&utm_source=phone')
+  await browser('wait', '[data-id="' + id + '"]')
+  edition = null
+  await evaluate('window.complete()')
+  await see('Last available copy')
+  await click('Last available copy')
+  await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
   await assertLinksOnly(app)
   console.log('Two devices keep independent web copies through a duplicate save, an opt-out and a vanished publisher.')
 } finally {
