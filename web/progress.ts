@@ -1,29 +1,15 @@
-import { readingMinutes } from '../content/text'
+import { minutesFrom, readingBlocks } from '../content/text'
 import type { Article, Library, Progress } from '../shared'
 import { api, ApiError } from './api'
 import { canSync, session } from './session'
 
 type Position = Progress & { pending: boolean, remainingMinutes?: number | null }
-export const readingBlocks = 'p,h1,h2,h3,h4,h5,h6,li,pre,figure,table,blockquote'
-
-export function estimateRemaining(blocks: NodeListOf<Element>, paragraph: number) {
-  if (!paragraph || !blocks[paragraph - 1]) return null
-  let words = 0
-  let previous: Element | undefined
-  for (let i = paragraph - 1; i < blocks.length; i++) {
-    const block = blocks[i]
-    if (previous?.contains(block)) continue
-    words += block.textContent?.match(/\S+/g)?.length ?? 0
-    previous = block
-  }
-  return readingMinutes(words)
-}
 
 export function remainingMinutes(html: string, paragraph: number) {
   if (!paragraph) return null
   const template = document.createElement('template')
   template.innerHTML = html
-  return estimateRemaining(template.content.querySelectorAll(readingBlocks), paragraph)
+  return minutesFrom(template.content, template.content.querySelectorAll(readingBlocks)[paragraph - 1])
 }
 
 const prefix = 'position:'

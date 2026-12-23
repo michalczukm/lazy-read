@@ -17,6 +17,16 @@ async function reading(t) {
   return { app, owner, article, path, progress: path + '/progress' }
 }
 
+test('time remaining includes definitions beyond the last paragraph and excludes earlier chapters', async t => {
+  const app = await setup(t)
+  const owner = await login(app)
+  const { id } = await app.seedLegacy(url, 'Guide',
+    '<p>' + 'Past '.repeat(440) + '</p><p>Chapter</p><dl><dt>Topic</dt><dd>' + 'Word '.repeat(2200) + '</dd></dl>')
+  const update = await owner.post('/api/articles/' + id + '/progress', { base: 0, paragraph: 2 })
+  assert.equal(update.status, 200)
+  assert.equal((await owner.library()).articles[0].remainingMinutes, 11)
+})
+
 test('a second device resumes at the saved paragraph even after a repeated save', async t => {
   const { app, owner, article, path, progress } = await reading(t)
   const phone = await login(app)

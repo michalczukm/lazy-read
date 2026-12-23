@@ -1,7 +1,8 @@
 import { useEffectEvent, useLayoutEffect, useRef } from 'react'
 import type { Article, Progress } from '../shared'
 import { locked, session } from './session'
-import { estimateRemaining, readingBlocks, saveProgress } from './progress'
+import { minutesFrom, readingBlocks } from '../content/text'
+import { saveProgress } from './progress'
 
 export function useReadingPosition(article: Article, start: Progress | undefined, hide: (hidden: boolean) => void) {
   const prose = useRef<HTMLDivElement>(null)
@@ -9,7 +10,8 @@ export function useReadingPosition(article: Article, start: Progress | undefined
     saveProgress(article, previous, paragraph, estimate))
   useLayoutEffect(() => {
     if (!start || !prose.current) return
-    const blocks = prose.current.querySelectorAll(readingBlocks)
+    const root = prose.current
+    const blocks = root.querySelectorAll(readingBlocks)
     let { paragraph } = start
     const opened = session()
     let recorded = start
@@ -18,7 +20,7 @@ export function useReadingPosition(article: Article, start: Progress | undefined
 
     function flush() {
       if (recorded.paragraph === paragraph || locked() || opened !== session()) return
-      recorded = record(recorded, paragraph, estimateRemaining(blocks, paragraph))
+      recorded = record(recorded, paragraph, minutesFrom(root, blocks[paragraph - 1]))
     }
 
     function restore() {

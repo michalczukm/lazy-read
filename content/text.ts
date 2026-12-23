@@ -17,6 +17,31 @@ export function readingMinutes(words: number) {
   return Math.max(1, Math.ceil(words / 220));
 }
 
+export const readingBlocks = "p,h1,h2,h3,h4,h5,h6,li,pre,figure,table,blockquote";
+
+type ReadingNode = {
+  textContent: string | null;
+  firstChild: ReadingNode | null;
+  nextSibling: ReadingNode | null;
+  parentNode: ReadingNode | null;
+};
+
+function wordsIn(node: ReadingNode): number {
+  if (!node.firstChild) return node.textContent?.match(/\S+/g)?.length ?? 0;
+  let words = 0;
+  for (let child: ReadingNode | null = node.firstChild; child; child = child.nextSibling) words += wordsIn(child);
+  return words;
+}
+
+export function minutesFrom(root: ReadingNode, start?: ReadingNode) {
+  if (!start) return null;
+  let words = 0;
+  for (let level: ReadingNode | null = start; level && level !== root; level = level.parentNode) {
+    for (let node: ReadingNode | null = level; node; node = node.nextSibling) words += wordsIn(node);
+  }
+  return readingMinutes(words);
+}
+
 export function portableBytes(reading: Reading) {
   let bytes = new TextEncoder().encode(JSON.stringify(reading)).length;
   for (const path of reading.images) {
