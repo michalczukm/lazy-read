@@ -194,12 +194,12 @@ h2 {
 .article-row:not(:has(.moves, > .lazy-note)) .article-details {
   margin-right: -1.875rem;
 }
-.source {
+.article-details .source {
   display: flex;
   align-items: center;
   min-width: 0;
 }
-.source::after {
+.article-details .source::after {
   content: '·';
   padding-left: 0.3rem;
 }
