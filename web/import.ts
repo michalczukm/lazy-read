@@ -69,14 +69,21 @@ function fillImages(local: Prepared, assisted: Prepared) {
   if (hasArticleText(reading.html) && portableBytes(reading) <= maxReadingBytes) local.copy = { reading, images }
 }
 
-export async function acquire(url: string, active: () => boolean | Promise<boolean> = () => true) {
+export async function acquire(url: string, active: () => Promise<boolean>) {
   const started = session()
   const allowed = assistanceEnabled()
   const result = await onDevice(url).catch(() => null)
   if (result && !result.template) return result
-  if (!allowed || !navigator.onLine || !assistanceEnabled() || session() !== started || !await active()) return result
-  const assisted = await assistedCopy(url).catch(error => {
-    if (!result) throw error
+  if (!allowed || !await active() || !navigator.onLine || !assistanceEnabled() || session() !== started) return result
+  const assisted = await assistedCopy(url).catch(async error => {
+    if (error instanceof ApiError) throw error
+    if (!result && error instanceof TypeError && navigator.onLine) {
+      // A cold offline launch can report online until the network changes.
+      const reachable = await fetch('/', {
+        method: 'HEAD', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(5000),
+      }).catch(() => null)
+      if (!reachable) throw error
+    }
     return null
   })
   if (!result) return assisted

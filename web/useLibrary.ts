@@ -98,8 +98,12 @@ export function useLibrary() {
     if (!library?.articles.some(a => a.url && a.status === 'preparing') || !navigator.onLine) return
     let current = true
     let timer: number | undefined
-    void prepareNext(() => current).then(() => {
-      if (current) void refresh()
+    void prepareNext(() => current).then(result => {
+      if (!current) return
+      if (!result?.updated.articles.some(a => a.url && a.status === 'preparing')) return refresh()
+      const { updated, ready } = result
+      setLibrary(updated)
+      if (ready) setCopies(copies => ({ ...copies, [ready]: 'complete' }))
     }, error => {
       if (!current) return
       if (error instanceof DOMException && error.name === 'QuotaExceededError') {

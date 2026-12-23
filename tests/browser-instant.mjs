@@ -7,14 +7,15 @@ import { html, page, publisher } from './publisher.mjs'
 for (const mode of ['Local', 'Cloud']) {
   const app = await serve(publisher(url => html(page(url.pathname.slice(1), '<p>Downloaded after reopening.</p>'))))
   try {
-    await browser('--args', '--host-resolver-rules=MAP publisher.test ~NOTFOUND', 'open', app.url)
+    await browser('--args', '--host-resolver-rules=MAP publisher.test ~NOTFOUND', 'open', 'about:blank')
+    await browser('tab', 'new', app.url)
     await browser('wait', '[aria-label=Local]')
     await browser('wait', '--fn', '!!navigator.serviceWorker.controller')
     if (mode === 'Local') await click('Local')
     else await signIn(app.password)
     await see('Your inbox is empty')
 
-    await evaluate(`(() => {
+    const suspendRequests = () => evaluate(`(() => {
       Object.defineProperty(navigator, 'clipboard', { value: { readText: () => 'https://publisher.test/Pasted' } })
       const send = window.fetch
       window.fetch = (...args) => {
@@ -25,14 +26,24 @@ for (const mode of ['Local', 'Cloud']) {
         return send(...args)
       }
     })()`)
+    async function reopenOffline() {
+      await browser('wait', '--fn', 'document.querySelector(".composer [role=status]").textContent === "Saved"')
+      await browser('tab', 'close')
+      await browser('tab', 'new', 'about:blank')
+      await browser('set', 'offline', 'on')
+      await browser('open', app.url)
+      await see('publisher.test/Typed')
+    }
+    await suspendRequests()
     await save('https://publisher.test/Typed')
-    await browser('wait', '--fn', 'document.querySelector(".composer [role=status]").textContent === "Saved"')
-    await see('publisher.test/Typed')
+    await reopenOffline()
+    assert.equal(await browser('get', 'count', 'main li'), '1')
+    await suspendRequests()
+    await browser('set', 'offline', 'off')
+    await evaluate('window.dispatchEvent(new Event("online"))')
     await browser('wait', '--fn', mode === 'Local' ? 'window["/api/assist"]' : 'window["/api/sync"]')
     await click('Paste & Save')
-    await browser('wait', '--fn', 'document.querySelector(".composer [role=status]").textContent === "Saved" && document.querySelectorAll("main li").length === 2')
-    await browser('set', 'offline', 'on')
-    await browser('reload')
+    await reopenOffline()
     await see('publisher.test/Pasted')
     await see('publisher.test/Typed')
     assert.equal(await browser('get', 'count', 'main li'), '2')

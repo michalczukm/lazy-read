@@ -94,7 +94,32 @@ try {
   await see('publisher.test/gallery')
   await save('https://publisher.test/unavailable')
   await see('publisher.test/unavailable')
+  await save('https://publisher.test/timeout')
+  await see('publisher.test/timeout')
+  await evaluate(`(() => {
+    const send = window.fetch
+    window.attempts = 0
+    window.fetch = async (...args) => {
+      if (args[0] === '/api/assist') {
+        const { url } = JSON.parse(args[1].body)
+        if (url.endsWith('/timeout')) {
+          window.attempts++
+          throw new DOMException('Timed out', 'TimeoutError')
+        }
+        if (url.endsWith('/gallery')) {
+          window.fetch = send
+          return new Response(null, { status: 429 })
+        }
+      }
+      return send(...args)
+    }
+  })()`)
   await browser('set', 'offline', 'off')
+  await see('More downloads will start in a minute.')
+  assert.equal(await evaluate('window.attempts'), 1)
+  assert.equal(await browser('get', 'count', 'a[href$="/timeout"] + button'), '1')
+  assert.doesNotMatch(await browser('get', 'text', 'main'), /Two seasons/)
+  await click('Refresh')
   await see('Reader unavailable')
   await see('Two seasons')
   assert.deepEqual(assisted.sort(), ['/blocked.png', '/denied', '/gallery', '/unavailable', '/valley.png'])

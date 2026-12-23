@@ -109,14 +109,15 @@ export async function retry(id: string) {
 
 export async function prepareNext(active: () => boolean) {
   const started = session()
-  await navigator.locks.request('lazy-read-prepare', async () => {
+  return navigator.locks.request('lazy-read-prepare', async () => {
     const pending = (await savedLibrary())?.articles.find(a => a.url && a.status === 'preparing')
     if (!pending || !active() || !navigator.onLine || started !== session()) return
     const matches = (a: Article) => deviceId(a) === deviceId(pending) && a.status === 'preparing' &&
       normalizedUrl(new URL(a.url)) === normalizedUrl(new URL(pending.url))
     const result = await acquire(pending.url, async () => !!(await savedLibrary())?.articles.some(matches))
     if (started !== session() || (!result && !navigator.onLine)) return
-    await updateLibrary((library, copies) => {
+    let ready: string | undefined
+    const updated = await updateLibrary((library, copies) => {
       const article = library.articles.find(matches)
       if (started !== session() || !article) return
       if (!result) {
@@ -128,10 +129,12 @@ export async function prepareNext(active: () => boolean) {
       article.minutes = minutes
       article.status = 'ready'
       const { id, contentVersion } = article
+      ready = id
       const { paragraph } = localProgress(article)
       queue(library, { action: 'metadata', id, title, minutes, paragraph, remainingMinutes: remainingMinutes(copy.reading.html, paragraph) })
       return copies.put({ ...copy, contentVersion }, id)
     })
+    return { updated, ready }
   })
 }
 
