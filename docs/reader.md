@@ -27,7 +27,9 @@ Reader shows a note when an image download fails. For missing illustrations, ope
 
 New articles enter **Recently saved**. Swipe right on a recently saved row to add it to **Up next**, or drag its handle. Swipe left to open the deletion confirmation. **Cancel** keeps the article in place. Drag again to reorder or move the article back. The **…** menu offers the same actions by keyboard. Each article appears once in Inbox. Saving a link again keeps its place or restores it from Archive.
 
-Rows show source, estimated reading time and age. **Available offline** means the saved copy is on the device. Some publisher images may be missing. Open illustrated articles to check them before going offline. **Text only** means images are missing. **Online only** needs a connection. Search covers both collections and tolerates typos and omitted Polish accents in titles.
+Rows show source, estimated reading time and age. When a site appears in the list, lazy-read tries its `/favicon.ico` and caches the icon on this device. If the browser blocks the request and Assisted import is on, the helper receives only the site address. A site initial stands in for missing icons. Pasted text uses a document icon.
+
+**Available offline** means the saved copy is on the device. Some publisher images may be missing. Open illustrated articles to check them before going offline. **Text only** means images are missing. **Online only** needs a connection. Search covers both collections and tolerates typos and omitted Polish accents in titles.
 
 Scroll to hide the toolbar and tap to reveal it. Use **Aa** for text size and spacing. **Original** opens the live page online. Returning to Reader keeps your place. Archiving preserves progress.
 

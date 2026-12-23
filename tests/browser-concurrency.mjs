@@ -83,8 +83,28 @@ test('an offline move wins over an MCP reorder and both devices keep their saves
   await browser('wait', 'article h1')
   await browser('tab', 'new', app.url)
   await browser('wait', 'input[type=url]')
-  await evaluate('window.confirm = () => true')
+  await evaluate(`(() => {
+    window.confirm = () => true
+    const send = window.fetch
+    window.fetch = async (...args) => {
+      const response = await send(...args)
+      if (args[0] === '/api/library') await new Promise(resolve => { window.releaseSync = resolve })
+      return response
+    }
+    const clear = caches.delete.bind(caches)
+    caches.delete = async name => {
+      await new Promise(resolve => { window.releaseCache = resolve })
+      return clear(name)
+    }
+    window.dispatchEvent(new Event('online'))
+  })()`)
+  await browser('wait', '--fn', '!!window.releaseSync')
   await click('Sign out')
+  await browser('wait', '--fn', '!!window.releaseCache')
+  await evaluate('window.releaseSync()')
+  await evaluate('navigator.locks.request("lazy-read-sync", () => true)')
+  assert.ok(await evaluate('["logout", "locked"].includes(localStorage.getItem("session"))'))
+  await evaluate('window.releaseCache()')
   await browser('wait', 'input[type=password]')
   await browser('tab', 'close')
   await browser('wait', 'input[type=password]')

@@ -11,14 +11,14 @@ export function assistanceEnabled() {
   return localStorage.getItem('assistedImport') !== 'off'
 }
 
-function onDevice(url: string) {
-  return new Promise<Prepared | null>(resolve => {
-    const worker = new Worker(new URL('./acquire.ts', import.meta.url), { type: 'module' })
+function onDevice<T>(url: string, start: () => Worker) {
+  return new Promise<T | null>(resolve => {
+    const worker = start()
     const timer = window.setTimeout(() => finish(null), 25_000)
-    function finish(article: Prepared | null) {
+    function finish(result: T | null) {
       window.clearTimeout(timer)
       worker.terminate()
-      resolve(article)
+      resolve(result)
     }
     worker.onmessage = event => finish(event.data)
     worker.onerror = () => finish(null)
@@ -26,8 +26,8 @@ function onDevice(url: string) {
   })
 }
 
-async function assistedCopy(url: string, recover: boolean): Promise<Prepared | null> {
-  const response = await fetch(recover ? '/api/assist?images' : '/api/assist', {
+function assist(url: string, query: string) {
+  return fetch('/api/assist' + query, {
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
     redirect: 'error',
@@ -37,6 +37,34 @@ async function assistedCopy(url: string, recover: boolean): Promise<Prepared | n
     body: JSON.stringify({ url: url.split('#', 1)[0] }),
     signal: AbortSignal.timeout(25_000),
   })
+}
+
+export async function acquireIcon(origin: string) {
+  const started = session()
+  const allowed = assistanceEnabled()
+  let icon = await onDevice<Blob | 'blocked'>(origin,
+    () => new Worker(new URL('./acquire-icon.ts', import.meta.url), { type: 'module' }))
+  if (icon === 'blocked') {
+    if (!allowed || !navigator.onLine) return
+    await checkConnection()
+    if (!assistanceEnabled() || session() !== started || !navigator.onLine) return
+    const response = await assist(origin, '?icon')
+    if (response.status === 429) return { retryAfter: 60_000 }
+    if (!response.ok) return
+    icon = response.status === 204 ? null : await response.blob()
+  }
+  if (icon) {
+    const bitmap = await createImageBitmap(icon).catch(() => undefined)
+    if (bitmap) {
+      bitmap.close()
+      return icon
+    }
+  }
+  return { retryAfter: 86_400_000 }
+}
+
+async function assistedCopy(url: string, recover: boolean): Promise<Prepared | null> {
+  const response = await assist(url, recover ? '?images' : '')
   if (response.status === 429) throw new ApiError('More downloads will start in a minute.', 429)
   if (!response.ok) return null
   const data = await response.formData()
@@ -123,7 +151,8 @@ async function checkConnection() {
 export async function acquire(url: string, allowAssistance: (direct: Prepared | null) => Promise<boolean>, recover = false) {
   const started = session()
   const allowed = assistanceEnabled()
-  const result = await onDevice(url).catch(() => null)
+  const result = await onDevice<Prepared>(url,
+    () => new Worker(new URL('./acquire.ts', import.meta.url), { type: 'module' })).catch(() => null)
   if (result && !result.blocked && !(recover && result.copy.missingImages)) return result
   if (!await allowAssistance(result) || !navigator.onLine || session() !== started) return result
   if (!allowed || !assistanceEnabled()) {

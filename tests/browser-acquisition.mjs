@@ -44,7 +44,9 @@ const direct = []
 const site = createServer({ key: pem, cert: pem }, async (request, response) => {
   direct.push({ path: request.url, headers: request.headers })
   let fixture
-  if (request.url === '/empty.png') {
+  if (request.url === '/favicon.ico') {
+    fixture = new Response(diagram, { headers: { 'content-type': 'image/png' } })
+  } else if (request.url === '/empty.png') {
     fixture = new Response(null, { status: 204 })
   } else if (request.url === '/chart.png' || request.url === '/huge.png') {
     fixture = new Response(largePng(request.url === '/chart.png' ? 960 : 1150), { headers: { 'content-type': 'image/png' } })
@@ -75,11 +77,11 @@ try {
   await browser('wait', '--fn', '!!navigator.serviceWorker.controller')
   const shell = await evaluate(`caches.keys().then(async names =>
     (await (await caches.open(names[0])).keys()).map(request => request.url))`)
-  const worker = shell.find(url => url.includes('/assets/acquire-'))
-  assert.ok(worker, 'The acquisition worker is part of the installed app')
+  const workers = shell.filter(url => url.includes('/assets/acquire-'))
+  assert.equal(workers.length, 2)
   const policy = async url => (await fetch(url)).headers.get('Content-Security-Policy')
   assert.match(await policy(app.url), /connect-src 'self';/)
-  assert.match(await policy(worker), /connect-src https:/)
+  for (const worker of workers) assert.match(await policy(worker), /connect-src https:/)
   assert.equal(await evaluate('document.querySelector("input[type=checkbox]")?.checked'), true)
   assert.match(await browser('get', 'text', 'main'), /server.*once/is)
   await browser('click', 'input[type=checkbox]')
@@ -87,13 +89,16 @@ try {
   await browser('wait', 'input[type=url]:enabled')
   await save('https://publisher.test/reading')
   await see('Available offline')
-  assert.deepEqual(direct.map(r => r.path).sort(), ['/missing.png', '/reading', '/valley.png'])
+  const icon = 'document.querySelector(".site-icon img")?.naturalWidth > 0'
+  await browser('wait', '--fn', icon)
+  assert.deepEqual(direct.map(r => r.path).sort(), ['/favicon.ico', '/missing.png', '/reading', '/valley.png'])
   assert.ok(direct.every(({ headers }) =>
     headers['sec-fetch-mode'] === 'cors' && !headers.cookie && !headers.authorization && !headers.referer))
   assert.deepEqual(assisted, [])
   await browser('set', 'offline', 'on')
   await browser('reload')
   await see('Available offline')
+  await browser('wait', '--fn', icon)
   await click('Seasons in the valley')
   await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
   assert.match(await browser('get', 'text', 'article'), /Early summer.*Snow returns.*By December/s)
@@ -104,7 +109,7 @@ try {
   await save('https://publisher.test/denied')
   await see('publisher.test/denied')
   await see('Waiting for connection')
-  assert.equal(direct.length, 3)
+  assert.equal(direct.length, 4)
   assert.deepEqual(assisted, [])
   await evaluate(`(() => {
     const send = window.fetch
@@ -130,7 +135,7 @@ try {
   await click('Retry')
   await see('The lighthouse')
   assert.deepEqual(assisted, ['/denied'])
-  assert.deepEqual(direct.slice(3).map(r => r.path), ['/denied', '/denied', '/denied'])
+  assert.deepEqual(direct.slice(4).map(r => r.path), ['/denied', '/denied', '/denied'])
   await browser('set', 'offline', 'on')
   await see('Links will download')
   await save('https://publisher.test/gallery')

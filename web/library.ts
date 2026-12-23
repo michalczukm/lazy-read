@@ -2,7 +2,7 @@ import type { Article, Edit, Library } from '../shared'
 import { normalizedUrl, publicUrl } from '../server/url'
 import { api, ApiError } from './api'
 import { deviceId, localProgress, pendingProgress, remainingMinutes, syncProgress } from './progress'
-import { savedCopy, savedLibrary, updateLibrary, type DeviceLibrary } from './offline'
+import { forgetIcons, savedCopy, savedLibrary, updateLibrary, type DeviceLibrary } from './offline'
 import { isLocal, session } from './session'
 import { acquire, fillImages } from './import'
 
@@ -64,13 +64,19 @@ function editArticle(library: DeviceLibrary, edit: Edit) {
   if (action === 'delete') queue(library, { action, id, archived: article.archived, confirmed: true })
   else if (action === 'move') queue(library, { action, id, before })
   else queue(library, { action, id })
+  return article
 }
 
 export async function organize(edit: Edit) {
-  await updateLibrary((library, copies) => {
-    editArticle(library, edit)
-    if (edit.action === 'delete') void copies.delete(edit.id)
+  const removed: string[] = []
+  const current = await updateLibrary((library, copies) => {
+    const article = editArticle(library, edit)
+    if (edit.action === 'delete') {
+      if (article?.url) removed.push(article.url)
+      void copies.delete(edit.id)
+    }
   })
+  forgetIcons(removed, current.articles)
 }
 
 export async function downloadImages(article: Article) {
@@ -207,12 +213,15 @@ export async function syncCloud(active: () => boolean) {
     const remote = await api<Library>('library')
     if (!active()) return
     const replaced = new Set<string>()
+    const removed: string[] = []
     const current = await updateLibrary(async (device, copies) => {
       if (!active() || device.outbox.length) return
       const previous = new Map(device.articles.map(article => [article.id, article]))
       const incoming = new Set(remote.articles.map(a => a.id))
-      for (const { id } of device.articles) {
-        if (!incoming.has(id)) void copies.delete(id)
+      for (const { id, url } of device.articles) {
+        if (incoming.has(id)) continue
+        if (url) removed.push(url)
+        void copies.delete(id)
       }
       device.expiresAt = remote.expiresAt
       const downloaded = new Set(await copies.getAllKeys())
@@ -235,6 +244,7 @@ export async function syncCloud(active: () => boolean) {
         return deviceArticle(article, local)
       }))
     })
+    forgetIcons(removed, current.articles)
     if (!active() || current.outbox.length) return
     await syncProgress(current, replaced)
     return current

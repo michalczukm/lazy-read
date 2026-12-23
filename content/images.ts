@@ -52,6 +52,19 @@ export function validImage(type: string, bytes: Uint8Array, limit = maxImageByte
   return bytes.length >= 20 && bytes.length <= limit && Object.hasOwn(signatures, type) && signatures[type](bytes);
 }
 
+export async function favicon(origin: string, fetchSource: FetchSource) {
+  const types = ["image/x-icon", "image/vnd.microsoft.icon", ...Object.keys(signatures)];
+  const { bytes, type } = await fetchSource(origin + "/favicon.ico", types, 128 * 1024, AbortSignal.timeout(5_000));
+  // Some publishers serve PNG favicons as image/x-icon.
+  const format = type.endsWith("icon") ? "image/png" : type;
+  if (validImage(format, bytes)) return new Blob([bytes], { type: format });
+  if (bytes.length >= 22 && bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0) {
+    const count = bytes[4] + 256 * bytes[5];
+    if (count && 6 + count * 16 < bytes.length) return new Blob([bytes], { type: "image/x-icon" });
+  }
+  return null;
+}
+
 export function imageBudget() {
   let remaining = maxTotalBytes;
   return (type: string, bytes: Uint8Array) => {
