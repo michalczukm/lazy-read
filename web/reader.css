@@ -13,7 +13,8 @@
   grid-column: 3;
   justify-self: end;
 }
-.reader nav .lazy-button {
+.reader nav .back,
+.reader-tools .lazy-button {
   padding-inline: 0;
   text-decoration: none;
 }
@@ -66,6 +67,7 @@
   padding-top: 0;
 }
 .reader nav {
+  container-type: inline-size;
   margin-bottom: 1.75rem;
   position: sticky;
   top: 0;
@@ -98,20 +100,35 @@
   background: var(--lazy-color-surface);
   border: 1px solid var(--lazy-color-line);
   border-radius: var(--lazy-radius-control);
-  max-width: 100%;
+  width: min(22rem, 100%);
+  max-height: calc(100dvh - 100% - min(5rem, 20dvh));
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: 0.5rem;
 }
 .text-setting {
   display: flex;
   align-items: center;
   font-variant-numeric: tabular-nums;
+  border-top: 1px solid var(--lazy-color-line);
 }
 .text-setting span {
   flex: 1;
+  overflow-wrap: anywhere;
   margin-left: 0.5rem;
 }
-.text-setting + .text-setting {
-  border-top: 1px solid var(--lazy-color-line);
+@container (width < 20rem) {
+  .reader nav .view-switch {
+    grid-area: 2 / 1 / auto / -1;
+    justify-self: center;
+  }
+  .text-setting {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .text-setting span {
+    flex-basis: 100%;
+  }
 }
 
 .reader footer {

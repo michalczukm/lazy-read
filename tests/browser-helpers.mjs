@@ -20,6 +20,11 @@ export function click(name) {
   return browser('find', 'role', 'button', 'click', '--name', name, '--exact')
 }
 
+export function selectedTheme(name) {
+  return browser('wait', '--fn', `document.querySelector('[aria-label="Theme"] [aria-pressed=true]')
+    ?.innerText.replace(/^Aa\\s*/, '') === ${JSON.stringify(name)}`)
+}
+
 export async function signIn(password) {
   await browser('wait', '[aria-label=Cloud], input[type=password]')
   if (await evaluate('!!document.querySelector("[aria-label=Cloud]")')) await click('Cloud')

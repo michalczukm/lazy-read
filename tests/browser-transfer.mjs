@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate, save, seedLegacyNote, see } from './browser-helpers.mjs'
+import { browser, click, evaluate, save, seedLegacyNote, see, selectedTheme } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 import { assertLinksOnly, html, illustrated, illustration, page, prepared, publisher } from './publisher.mjs'
@@ -32,6 +32,7 @@ async function preview(password = app.password) {
 
 try {
   const owner = await login(app)
+  await owner.post('/api/theme', { active: 'dracula', preferredDark: 'dracula', version: 0, opId: crypto.randomUUID() })
   await browser('open', app.url)
   await browser('set', 'viewport', '320', '720')
   await browser('wait', '[aria-label=Local]')
@@ -50,6 +51,7 @@ try {
   await browser('wait', 'input[type=url]')
   await click('Settings')
   assert.match(await browser('snapshot', '-i'), /Enable cloud sync/)
+  await click('Nord')
   await preview('wrong')
   await see('Incorrect password')
   assert.equal(await evaluate(`(() => {
@@ -62,9 +64,12 @@ try {
   await preview()
   await see('1 to add')
   assert.deepEqual((await owner.library()).articles, [])
+  await selectedTheme('Nord')
   assert.doesNotMatch(await browser('get', 'text', 'body'), /MCP clients|Sign out/)
   await click('Cancel')
   await browser('wait', '--fn', 'document.body.innerText.includes("Enable cloud sync")')
+  await selectedTheme('Nord')
+  assert.equal((await owner.theme()).active, 'dracula')
   assert.equal(await evaluate('fetch("/api/library").then(r => r.status)'), 401)
   await preview()
   await see('1 to add')
@@ -78,6 +83,7 @@ try {
   await see('0 to add to Cloud · 1 match')
   await click('Transfer and sync')
   await see('Cloud library')
+  await selectedTheme('Dracula')
   const { articles } = await owner.library()
   assert.equal(articles.length, 1)
   assert.equal(articles[0].id, id)
@@ -97,6 +103,7 @@ try {
   await browser('network', 'unroute')
   await click('Keep local copy')
   await see('Local library')
+  await selectedTheme('Dracula')
   await click('Close settings')
   assert.equal(await evaluate('fetch("/api/library").then(r => r.status)'), 401)
   assert.deepEqual(await (await owner.get('/api/shortcut/key')).json(), { active: true })

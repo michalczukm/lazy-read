@@ -1,8 +1,10 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import './article-view.css'
 
-export function ArticleView({ url, frameBlocked, offline }: { url: string, frameBlocked: boolean, offline: boolean }) {
+export function ArticleView({ url, frameBlocked, offline, backButton }: {
+  url: string, frameBlocked: boolean, offline: boolean, backButton: ReactNode
+}) {
   const [original, setOriginal] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const { hostname: domain, origin } = new URL(url)
@@ -30,11 +32,14 @@ export function ArticleView({ url, frameBlocked, offline }: { url: string, frame
         <dialog ref={dialog} className="publisher" aria-label={'Original from ' + domain}
           onClose={() => setOriginal(false)}>
           <header>
+            <div className="source">
+              {backButton}
+              <span className="domain">{domain}</span>
+            </div>
             <div className="view-switch" role="group" aria-label="Article view">
               <button onClick={() => dialog.current?.close()}>Reader</button>
               <span aria-current="true">Original</span>
             </div>
-            <span className="domain">{domain}</span>
             {!offline && (
               <a className="lazy-button lazy-button--text" href={url} target="_blank" rel="noopener noreferrer">
                 <span>Open in browser</span> <ArrowUpRight size={18} aria-hidden="true" />

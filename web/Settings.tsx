@@ -5,6 +5,7 @@ import { Backup } from './Backup'
 import { api, messageFor } from './api'
 import { canSync, isLocal } from './session'
 import { Transfer } from './Transfer'
+import { ThemePicker } from './ThemePicker'
 import './settings.css'
 
 type SettingsProps = { refresh: () => Promise<void> }
@@ -86,11 +87,12 @@ function SettingsDialog({ close, refresh }: SettingsProps & { close: () => void 
           <X aria-hidden="true" />
         </button>
       </div>
+      <ThemePicker />
       <h3 className="lazy-title">{isLocal() ? 'Local library' : 'Cloud library'}</h3>
       {isLocal()
         ? <p>This library stays on this device. Clearing site data will remove it.</p>
         : <>
-          <p>Cloud syncs links, reading progress and existing notes. Each device downloads web articles. Export a backup before signing out to keep your downloads.</p>
+          <p>Cloud syncs links, reading progress, themes and existing notes. Each device downloads web articles. Export a backup before signing out to keep your downloads.</p>
           <button className="lazy-button" onClick={refresh} disabled={!canSync()}>Sync now</button>
         </>}
       <Assistance />

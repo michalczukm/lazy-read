@@ -52,5 +52,8 @@ _Avoid_: Source view
 A presentation of the saved text and illustrations of an **Article**.
 _Avoid_: Zen mode, focus mode, read mode
 
+**Preferred dark theme**:
+The dark theme the reader returns to when switching from Light. Choosing Light leaves this preference intact.
+
 **Fuzzy search**:
 A title search across the **Library** that tolerates typos and omitted Polish diacritics.

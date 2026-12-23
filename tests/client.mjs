@@ -14,12 +14,12 @@ export async function login({ request, password }) {
   const cookie = response.headers.get('set-cookie').split(';')[0]
   const get = path => request(path, { headers: { cookie } })
   const post = (path, body = {}) => request(path, jsonPost(body, cookie))
-  const library = async () => {
-    const response = await get('/api/library')
+  async function read(path) {
+    const response = await get(path)
     assert.equal(response.status, 200)
     return response.json()
   }
-  return { cookie, get, post, library }
+  return { cookie, get, post, library: () => read('/api/library'), theme: () => read('/api/theme') }
 }
 
 export async function beforeRateLimitBurst() {

@@ -67,6 +67,7 @@ test('an offline move wins over an MCP reorder and both devices keep their saves
   assert.deepEqual((await tool('get_up_next')).ids, [first, third, second])
   await browser('set', 'offline', 'off')
   await browser('wait', '[aria-label="Phone"]')
+  await browser('wait', '[aria-label="Desktop"]')
   assert.deepEqual(await titles(), ['Second', 'First', 'Third', 'Desktop', 'Phone'])
 
   await waitForArticle(owner, a => a.title === 'Phone')
