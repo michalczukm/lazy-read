@@ -13,7 +13,7 @@
   grid-column: 3;
   justify-self: end;
 }
-.reader nav > .lazy-button,
+.reader nav .back,
 .reader-tools .lazy-button {
   padding-inline: 0;
   text-decoration: none;
@@ -118,7 +118,7 @@
   margin-left: 0.5rem;
 }
 @container (width < 20rem) {
-  .reader nav > .view-switch {
+  .reader nav .view-switch {
     grid-area: 2 / 1 / auto / -1;
     justify-self: center;
   }

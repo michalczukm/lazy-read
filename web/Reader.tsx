@@ -69,13 +69,18 @@ export function Reader({ article, back, appearance, refresh, offline }: ReaderPr
     }
   }, [])
 
+  const backButton = (
+    <button className="lazy-button lazy-button--text back" onClick={back} aria-label="Back">
+      <ArrowLeft size={21} aria-hidden="true" /> <span>Back</span>
+    </button>
+  )
+
   return (
     <main className="reader">
       <nav aria-label="Reader" className={hidden ? 'tucked' : ''} onFocus={() => setHidden(false)}>
-        <button className="lazy-button lazy-button--text back" onClick={back} aria-label="Back">
-          <ArrowLeft size={21} aria-hidden="true" /> <span>Back</span>
-        </button>
-        {article.url && <ArticleView offline={offline} url={article.url} frameBlocked={reading?.frameBlocked ?? true} />}
+        {backButton}
+        {article.url && <ArticleView backButton={backButton} offline={offline} url={article.url}
+          frameBlocked={reading?.frameBlocked ?? true} />}
         <div className="reader-tools">
           <button className="lazy-button lazy-button--icon" aria-label="Text settings"
             aria-expanded={settings} onClick={() => setSettings(!settings)}>Aa</button>

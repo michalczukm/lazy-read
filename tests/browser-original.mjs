@@ -62,6 +62,14 @@ try {
   await browser('wait', '--load', 'load')
   assert.deepEqual(await checkSwitch(), reader)
   assert.match(await browser('snapshot'), /Live river conditions/)
+  assert.ok(await evaluate(`(() => {
+    const header = document.querySelector('dialog header')
+    const back = header.querySelector('button[aria-label="Back"]')?.getBoundingClientRect()
+    const toggle = header.querySelector('.view-switch').getBoundingClientRect()
+    const domain = header.querySelector('.domain').getBoundingClientRect()
+    return back && back.width >= 48 && back.height >= 48 && back.right <= toggle.left &&
+      domain.top - toggle.bottom >= 4
+  })()`), 'Back fits to the left of the toggle with space above the domain')
   assert.ok(await evaluate(`document.querySelector('dialog header').offsetHeight < 100`))
   assert.match(await browser('get', 'text', 'dialog'), /publisher\.test/)
   assert.match(await browser('get', 'text', 'dialog a'), /Open in browser/)
@@ -77,6 +85,22 @@ try {
   await browser('press', 'Tab')
   assert.ok(await evaluate(`document.activeElement.matches('.view-switch :focus-visible') &&
     getComputedStyle(document.activeElement).outlineStyle !== 'none'`))
+  await click('Original')
+  await browser('wait', 'iframe')
+  await evaluate("document.documentElement.style.fontSize = '200%'")
+  assert.ok(await evaluate(`(() => {
+    const header = document.querySelector('dialog header')
+    return [...header.querySelectorAll('button, a')].every(control => {
+      const { x, y, width, height } = control.getBoundingClientRect()
+      return control.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+    })
+  })()`), 'Original controls stay reachable at 200% text size')
+  await click('Back')
+  await evaluate("document.documentElement.style.fontSize = ''")
+  await browser('wait', 'button[aria-label="The river walk"]')
+  assert.equal(await evaluate('document.activeElement.ariaLabel'), 'The river walk')
+  await click('The river walk')
+  await browser('wait', 'article p')
   await browser('network', 'unroute', url)
   await browser('network', 'route', url, '--abort')
   await browser('set', 'viewport', '1024', '760')
