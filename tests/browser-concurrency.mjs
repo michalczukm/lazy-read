@@ -47,6 +47,7 @@ test('an offline move wins over an MCP reorder and both devices keep their saves
   await browser('set', 'offline', 'on')
   await click('Reorder')
   await click('Move up Second')
+  await browser('wait', '--fn', 'document.querySelector("main li strong")?.innerText === "Second"')
   await click('Done')
   const titles = () => evaluate('Array.from(document.querySelectorAll("main li strong"), el => el.innerText)')
   assert.deepEqual(await titles(), ['Second', 'First', 'Third'])
