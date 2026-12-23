@@ -34,7 +34,7 @@ export async function extract(source: string, fetchSource: FetchSource, save?: P
   if (prompt.test(content.textContent) || content.querySelector('input[type="password"]')) {
     throw new Error("Restricted article");
   }
-  prepareFigures(document);
+  const description = prepareFigures(document);
   const article = new Defuddle(document, {
     url,
     useAsync: false,
@@ -49,7 +49,9 @@ export async function extract(source: string, fetchSource: FetchSource, save?: P
     const prefix = title.match(/^[^:]+:\s+/)?.[0];
     if (heading === title || (prefix && heading === prefix + title)) first.remove();
   }
-  const { html, imageUrls, order } = sanitize(clean.body, url);
+  const { html: sanitized, imageUrls, order } = sanitize(clean.body, url);
+  const html = sanitized.replaceAll(`<strong>${description}</strong>`, "<strong data-description>Image description</strong>")
+    .replaceAll(description, "Image description");
   const title = article.title.slice(0, maxMetadataLength);
   const reading: Reading = {
     language: article.language.slice(0, maxLanguageLength),

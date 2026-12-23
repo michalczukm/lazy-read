@@ -34,7 +34,7 @@ async function assistedCopy(url: string, recover: boolean): Promise<Prepared | n
     cache: 'no-store',
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url }),
+    body: JSON.stringify({ url: url.split('#', 1)[0] }),
     signal: AbortSignal.timeout(25_000),
   })
   if (response.status === 429) throw new ApiError('More downloads will start in a minute.', 429)
@@ -54,12 +54,17 @@ async function assistedCopy(url: string, recover: boolean): Promise<Prepared | n
     template: typeof template === 'string' ? template : undefined }
 }
 
+const flourishUrl = String.raw`https://public\.flourish\.studio/visualisation/\d{1,16}/`
+const chartLink = `<a href="${flourishUrl}" target="_blank" rel="noopener noreferrer">View on Flourish</a>`
+const preview = String.raw`<span data-image="\d+">Chart</span> ${chartLink} `
+const description = new RegExp(`<p>(?:${preview})?<strong data-description>Image description</strong> [^<]+</p>`, 'g')
+
 function upgradeDescriptions(copy: Copy, template: string) {
   const labels = '<p> Open image description Close image description </p>'
   if (!copy.reading.html.includes(labels)) return null
 
   // Only the old empty controls may change. Removing previews restores the old image order.
-  const legacy = template.replace(/<p>(?:<span data-image="\d+">Chart<\/span> <a [^>]+>View on Flourish<\/a> )?<strong>Image description<\/strong> [^<]+<\/p>/g, labels)
+  const legacy = template.replace(description, labels)
   if (legacy === template) return null
   const indices = [...new Set(Array.from(legacy.matchAll(/<span data-image="(\d+)">/g), m => Number(m[1])))]
   const sources: string[] = []
@@ -102,9 +107,8 @@ export function fillImages(copy: Copy, template: string, extra: Record<string, B
       sources[index] = path
     }
   }
-  if (!upgrading && Object.keys(images).length === Object.keys(copy.images).length) return copy
   reading.html = template
-  const missingImages = applyImages(reading, sources)
+  const missingImages = applyImages(reading, sources) || reading.images.some(path => !images[path])
   if (!hasArticleText(reading.html) || portableBytes(reading) > maxReadingBytes) return copy
   return { reading, images, missingImages }
 }
@@ -116,18 +120,18 @@ async function checkConnection() {
   })
 }
 
-export async function acquire(url: string, active: () => Promise<boolean>, recover = false) {
+export async function acquire(url: string, allowAssistance: (direct: Prepared | null) => Promise<boolean>, recover = false) {
   const started = session()
   const allowed = assistanceEnabled()
   const result = await onDevice(url).catch(() => null)
   if (result && !result.blocked && !(recover && result.copy.missingImages)) return result
-  if (!await active() || !navigator.onLine || session() !== started) return result
+  if (!await allowAssistance(result) || !navigator.onLine || session() !== started) return result
   if (!allowed || !assistanceEnabled()) {
     if (!result) await checkConnection()
     return result
   }
   const assisted = await assistedCopy(url, recover).catch(async error => {
-    if (error instanceof ApiError) throw error
+    if (error instanceof ApiError && (!result || error.status !== 429)) throw error
     if (!result && error instanceof TypeError && navigator.onLine) await checkConnection()
     return null
   })

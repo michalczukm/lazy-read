@@ -91,6 +91,7 @@ export async function collectImages(
 export function applyImages(reading: Reading, sources: string[]) {
   reading.images = sources.filter(Boolean);
   let missing = false;
+  reading.html = reading.html.replaceAll("<strong data-description>", "<strong>");
   reading.html = reading.html.replace(/<span data-image="(\d+)">([^<]*)<\/span>/g, (_, index, alt) => {
     if (sources[index]) return `<img src="${sources[index]}" alt="${alt}">`;
     missing = true;

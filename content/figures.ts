@@ -22,6 +22,8 @@ export function prepareFigures(document: Page) {
     embed.replaceWith(chart);
   }
 
+  // Defuddle strips attributes, so carry the origin of generated labels through parsing as unique text.
+  const description = "Image description " + crypto.randomUUID();
   // EY reuses the same aria-controls ID for every chart and for unrelated disclosures.
   for (const reference of document.querySelectorAll(".up-article-reference")) {
     const button = reference.querySelector("button[aria-controls]");
@@ -33,9 +35,10 @@ export function prepareFigures(document: Page) {
     const chart = charts.get(reference.closest(".upArticleReference"));
     const paragraph = chart ?? document.createElement("p");
     const label = document.createElement("strong");
-    label.textContent = "Image description";
+    label.textContent = description;
     if (chart) paragraph.append(" ");
     paragraph.append(label, " " + text);
     reference.replaceWith(paragraph);
   }
+  return description;
 }
