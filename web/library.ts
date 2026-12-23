@@ -83,7 +83,13 @@ export async function downloadImages(article: Article) {
   const started = session()
   const matches = (item: Article) => item.id === article.id && item.contentVersion === article.contentVersion &&
     item.url === article.url && item.status === 'ready'
-  const fresh = await acquire(article.url, async () => !!(await savedLibrary())?.articles.some(matches), true)
+  const fresh = await acquire(article.url, async direct => {
+    if (!(await savedLibrary())?.articles.some(matches)) return false
+    const saved = await savedCopy(article)
+    if (!saved) return false
+    if (!direct) return true
+    return !!direct.template && !!fillImages(saved, direct.template, direct.copy.images)?.missingImages
+  }, true)
   if (!fresh?.template) throw new ApiError('No images could be downloaded.', 422)
   const { template } = fresh
   await updateLibrary(async (library, copies) => {
@@ -93,7 +99,9 @@ export async function downloadImages(article: Article) {
     }
     const merged = fillImages(saved, template, fresh.copy.images)
     if (!merged) throw new ApiError('The page has changed. Your saved copy is unchanged.', 409)
-    if (merged === saved) throw new ApiError('No additional images could be downloaded.', 422)
+    if (merged.reading.html === saved.reading.html && Object.keys(merged.images).length === Object.keys(saved.images).length) {
+      throw new ApiError('No additional images could be downloaded.', 422)
+    }
     await copies.put({ ...merged, contentVersion: saved.contentVersion }, article.id)
   })
 }

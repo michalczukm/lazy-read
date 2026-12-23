@@ -105,3 +105,33 @@ test('assistance requires text that will survive restore and transfer', async t 
   const response = await app.request('/api/assist', jsonPost({ url }))
   assert.equal(response.status, 422)
 })
+
+test('inline diagrams keep only bounded static geometry and escaped text', async t => {
+  const calls = []
+  const app = await setup(t, publisher(u => {
+    calls.push(u.href)
+    return html(page('Results', `<p>Changes by year.</p>
+      <figure><div role="img" aria-label="Sales rose">
+        <svg width="350" viewBox="0 0 350 150" onload="run()">
+          <style>text { fill: url(https://other.test/style) }</style>
+          <script>run()</script>
+          <image href="https://other.test/image"/>
+          <foreignObject><p>Hidden content</p></foreignObject>
+          <rect x="1" y="1" width="50" height="90" fill="url(https://other.test/paint)" onclick="run()"/>
+          <text x="12" y="95">Sales &amp; prices</text>
+        </svg>
+      </div><figcaption>Annual totals.</figcaption></figure>
+      <figure><svg role="img" aria-label="Too large" viewBox="0 0 5000 400"><rect width="100"/></svg></figure>
+      <p>More details below.</p>`))
+  }))
+  const response = await app.request('/api/assist', jsonPost({ url }))
+  assert.equal(response.status, 200)
+  const data = await response.formData()
+  const charts = JSON.parse(data.get('charts'))
+  assert.equal(charts.length, 1)
+  assert.match(charts[0].svg, /<rect .*Sales &amp; prices/s)
+  assert.doesNotMatch(charts[0].svg, /run\(|other\.test|href|<style|<image|<script|foreignObject|Hidden content/)
+  assert.doesNotMatch(JSON.parse(data.get('article')).reading.html, /<svg|data-diagram/)
+  assert.deepEqual(calls, [url])
+  assert.deepEqual(await app.media(), [])
+})

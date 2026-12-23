@@ -13,8 +13,9 @@ export function Assistance() {
         }} />
       <span>Assisted import
         <small id="assistance-note">
-          If blocked, the server fetches the article URL once. For icons it gets only the site address.
-          It keeps no content. Cloud syncs links separately.
+          If a download is blocked or “Download images” still needs files, lazy-read sends the article URL
+          to its server once per attempt, including query parameters but omitting the # fragment.
+          For icons it sends only the site address. The helper keeps no content. Cloud syncs links separately.
         </small>
       </span>
     </label>

@@ -147,12 +147,17 @@ try {
   await evaluate(`(() => {
     const send = window.fetch
     window.attempts = 0
+    let limited = false
     window.fetch = async (...args) => {
       if (args[0] === '/api/assist') {
         const { url } = JSON.parse(args[1].body)
         if (url.endsWith('/timeout')) {
           window.attempts++
           throw new DOMException('Timed out', 'TimeoutError')
+        }
+        if (url.endsWith('/unavailable') && !limited) {
+          limited = true
+          return new Response(null, { status: 429 })
         }
         if (url.endsWith('/gallery')) {
           window.fetch = send
@@ -169,7 +174,15 @@ try {
   assert.doesNotMatch(await browser('get', 'text', 'main'), /Two seasons/)
   await click('Refresh')
   await see('Reader unavailable')
-  await see('Two seasons')
+  await browser('wait', '--fn', '/Two seasons|More downloads will start/.test(document.body.innerText)')
+  assert.match(await browser('get', 'text', 'main'), /Two seasons/)
+  await click('Two seasons')
+  await see('Some images are missing.')
+  await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
+  await click('Back')
+  await click('Actions for Two seasons')
+  await click('Download images')
+  await browser('wait', '--fn', '!document.querySelector("dialog[open]")')
   assert.deepEqual(assisted.sort(), ['/blocked.png', '/denied', '/gallery', '/unavailable', '/valley.png'])
   await click('Two seasons')
   await browser('wait', '--fn', 'document.querySelectorAll("article img").length === 2')
@@ -183,7 +196,11 @@ try {
   await click('Actions for Saved earlier')
   await click('Download images')
   await see('No additional images')
+  assert.ok(!assisted.includes('/older'), 'assistance was turned off')
   await click('Cancel')
+  await click('Settings')
+  await browser('click', 'dialog input[type=checkbox]')
+  await click('Close settings')
   const original = pages.get('/older')
   restored = true
   pages.set('/older', original.replace('original', 'changed'))
@@ -195,6 +212,7 @@ try {
   await click('Actions for Saved earlier')
   await click('Download images')
   await browser('wait', '--fn', '!document.querySelector("dialog[open]")')
+  assert.ok(!assisted.includes('/older'), 'saved and direct files already complete the repair')
   await save('https://publisher.test/charts')
   await see('Chart book')
   await browser('set', 'offline', 'on')
@@ -214,10 +232,6 @@ try {
   await see('Some images are missing.')
   await click('Back')
   await browser('set', 'offline', 'off')
-  assert.ok(!assisted.includes('/older'))
-  await click('Settings')
-  await browser('click', 'dialog input[type=checkbox]')
-  await click('Close settings')
   await save('https://publisher.test/forbidden')
   await see('Forbidden image')
   assert.ok(assisted.includes('/forbidden.png'))
