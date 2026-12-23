@@ -9,6 +9,7 @@ import { ArticleRow } from './ArticleRow'
 import { ArticleLink } from './ArticleLink'
 import { Reader } from './Reader'
 import { session } from './session'
+import { deviceId } from './progress'
 import { Landscape } from './Landscape'
 import { ArticleActions, articleName } from './ArticleActions'
 
@@ -56,9 +57,10 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
   const recent = articles.filter(article => article.upNext === null)
   const { drag, grip, move, error } = usePriorityDrag(refresh)
   const [selection, select] = useState<{ id: string, deleting?: boolean }>()
-  const selected = library.find(article => article.id === selection?.id)
+  const selected = library.find(article => article.id === selection?.id || deviceId(article) === selection?.id)
   const [reading, setReading] = useState(linkedArticle)
-  const current = library.find(article => article.id === reading && article.status === 'ready')
+  const linked = library.find(article => article.id === reading || deviceId(article) === reading)
+  const current = linked?.status === 'ready' ? linked : undefined
   const previous = useRef<{ id: string, y: number }>(null)
   function open(id: string) {
     clearArticleLink()
@@ -81,10 +83,11 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
     const { id, y } = previous.current
     previous.current = null
     window.scrollTo(0, y)
-    document.getElementById(id)?.focus({ preventScroll: true })
+    const target = library.find(article => deviceId(article) === id)?.id ?? id
+    document.getElementById(target)?.focus({ preventScroll: true })
   }, [current])
   if (current) {
-    return <Reader key={`${session()}:${current.id}:${current.contentVersion}`} offline={offline}
+    return <Reader key={`${session()}:${deviceId(current)}:${current.url ? "" : current.contentVersion}`} offline={offline}
       article={current} refresh={refresh} appearance={appearance} back={back} />
   }
 
@@ -136,7 +139,7 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
       {offline && <p className="lazy-note" role="status">Offline · {local ? 'Links will download' : 'Changes will sync'} when you reconnect.</p>}
       {reading !== undefined && (
         <div className="alert">
-          <p role="status">This article is unavailable.</p>
+          <p role="status">{linked?.status === 'preparing' ? 'Preparing this article…' : 'This article is unavailable.'}</p>
           <button className="lazy-button lazy-button--text" onClick={back}>Dismiss</button>
         </div>
       )}

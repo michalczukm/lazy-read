@@ -10,7 +10,9 @@ const requests = []
 const app = await serve(publisher(link => {
   requests.push(link.pathname)
   if (link.pathname !== '/reading') return illustration(link)
-  return edition ? html(illustrated.replaceAll('Seasons in the valley', edition)) : new Response(null, { status: 410 })
+  const extra = '<p>The autumn leaves have started to fall.</p>'.repeat(48)
+  return edition ? html(illustrated.replaceAll('Seasons in the valley', edition).replace('</article>', extra + '</article>'))
+    : new Response(null, { status: 410 })
 }))
 
 try {
@@ -42,13 +44,19 @@ try {
   const remote = await prepared(owner, url)
   assert.notEqual(remote.id, localId)
   assert.equal(remote.title, edition)
-  await evaluate('window.release()')
+  await click('First edition')
+  await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
+  await evaluate(`(() => {
+    window.reader = document.querySelector('.prose')
+    scrollBy(0, window.reader.querySelectorAll('p')[11].getBoundingClientRect().top - 70)
+    window.release()
+  })()`)
+  await browser('wait', '--fn', `fetch('/api/library').then(r => r.json()).then(data => data.articles[0].progress.paragraph > 0)`)
+  assert.ok(await evaluate(`document.querySelector('.prose') === window.reader && window.scrollY > 0`))
+  await evaluate("document.querySelector('[aria-label=Back]').click()")
   await browser('wait', '[data-id="' + remote.id + '"]')
   await see('Available offline')
   assert.equal(await browser('get', 'count', 'main li'), '1')
-  await click('First edition')
-  await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
-  await click('Back')
 
   await browser('tab', 'close')
   await see('Your inbox is empty')

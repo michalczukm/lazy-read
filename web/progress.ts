@@ -1,5 +1,5 @@
 import { readingMinutes } from '../content/text'
-import type { Library, Progress } from '../shared'
+import type { Article, Library, Progress } from '../shared'
 import { api, ApiError } from './api'
 import { canSync, session } from './session'
 
@@ -33,15 +33,20 @@ function stored(id: string): Position | null {
   return JSON.parse(localStorage.getItem(prefix + id) ?? 'null')
 }
 
-export function localProgress(id: string, remote: Progress): Progress {
-  const local = stored(id)
+export function deviceId(article: Article) {
+  return article.captureId ?? article.id
+}
+
+export function localProgress(article: Article, remote = article.progress): Progress {
+  const local = stored(deviceId(article))
   return local && (local.pending || local.version > remote.version) ? local : remote
 }
 
-async function send(id: string, position: Position, opened: string | null): Promise<Progress> {
+async function send(article: Article, position: Position, opened: string | null): Promise<Progress> {
   const { paragraph, version: base, remainingMinutes } = position
-  const saved = await api<Progress>('articles/' + id + '/progress', { base, paragraph, remainingMinutes }, true)
+  const saved = await api<Progress>('articles/' + article.id + '/progress', { base, paragraph, remainingMinutes }, true)
   if (opened !== session()) return saved
+  const id = deviceId(article)
   const current = stored(id)
   if (!current?.pending || current.version !== base) return saved
   if (current.paragraph === paragraph) {
@@ -52,27 +57,21 @@ async function send(id: string, position: Position, opened: string | null): Prom
     current.version = saved.version
     localStorage.setItem(prefix + id, JSON.stringify(current))
   }
-  return canSync() ? send(id, current, opened) : saved
+  return canSync() ? send(article, current, opened) : saved
 }
 
-function upload(id: string, position: Position) {
+function upload(article: Article, position: Position) {
   const opened = session()
-  const key = opened + ':' + id
+  const key = opened + ':' + article.id
   const active = uploads.get(key)
   if (active) return active
-  const request = send(id, position, opened).finally(() => uploads.delete(key))
+  const request = send(article, position, opened).finally(() => uploads.delete(key))
   uploads.set(key, request)
   return request
 }
 
-export function remapProgress(id: string, mapped: string) {
-  const position = stored(id)
-  if (!position) return
-  if (position.pending) localStorage.setItem(prefix + mapped, JSON.stringify(position))
-  localStorage.removeItem(prefix + id)
-}
-
-export function saveProgress(id: string, previous: Progress, paragraph: number, remainingMinutes: number | null) {
+export function saveProgress(article: Article, previous: Progress, paragraph: number, remainingMinutes: number | null) {
+  const id = deviceId(article)
   const current = stored(id)
   const version = current?.paragraph === previous.paragraph
     ? Math.max(previous.version, current.version)
@@ -80,7 +79,7 @@ export function saveProgress(id: string, previous: Progress, paragraph: number, 
   const position = { version, paragraph, remainingMinutes, pending: true }
   // pagehide can close the page before an asynchronous write completes.
   localStorage.setItem(prefix + id, JSON.stringify(position))
-  if (canSync()) void upload(id, position).catch(() => {})
+  if (canSync()) void upload(article, position).catch(() => {})
   return position
 }
 
@@ -100,16 +99,16 @@ export function pendingProgress() {
 
 export async function syncProgress(library: Library, replaced: Set<string>) {
   const opened = session()
-  forgetPositions(new Set(library.articles.map(article => article.id).filter(id => !replaced.has(id))))
+  forgetPositions(new Set(library.articles.filter(a => !replaced.has(a.id)).map(deviceId)))
   for (const article of library.articles) {
     if (opened !== session() || !canSync()) return
-    const position = stored(article.id)
+    const position = stored(deviceId(article))
     if (!position?.pending) continue
     try {
-      article.progress = await upload(article.id, position)
+      article.progress = await upload(article, position)
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) throw error
-      if (opened === session() && error instanceof ApiError && error.status === 404) localStorage.removeItem(prefix + article.id)
+      if (opened === session() && error instanceof ApiError && error.status === 404) localStorage.removeItem(prefix + deviceId(article))
     }
   }
 }

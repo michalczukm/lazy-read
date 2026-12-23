@@ -10,6 +10,7 @@ export type Article = {
   createdAt: number
   contentVersion?: number
   linkOnly?: boolean
+  captureId?: string
   status: 'preparing' | 'ready' | 'failed'
   minutes: number | null
   remainingMinutes?: number | null

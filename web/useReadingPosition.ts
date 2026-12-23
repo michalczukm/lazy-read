@@ -1,10 +1,12 @@
-import { useLayoutEffect, useRef } from 'react'
-import type { Progress } from '../shared'
+import { useEffectEvent, useLayoutEffect, useRef } from 'react'
+import type { Article, Progress } from '../shared'
 import { locked, session } from './session'
 import { estimateRemaining, readingBlocks, saveProgress } from './progress'
 
-export function useReadingPosition(id: string, start: Progress | undefined, hide: (hidden: boolean) => void) {
+export function useReadingPosition(article: Article, start: Progress | undefined, hide: (hidden: boolean) => void) {
   const prose = useRef<HTMLDivElement>(null)
+  const record = useEffectEvent((previous: Progress, paragraph: number, estimate: number | null) =>
+    saveProgress(article, previous, paragraph, estimate))
   useLayoutEffect(() => {
     if (!start || !prose.current) return
     const blocks = prose.current.querySelectorAll(readingBlocks)
@@ -16,7 +18,7 @@ export function useReadingPosition(id: string, start: Progress | undefined, hide
 
     function flush() {
       if (recorded.paragraph === paragraph || locked() || opened !== session()) return
-      recorded = saveProgress(id, recorded, paragraph, estimateRemaining(blocks, paragraph))
+      recorded = record(recorded, paragraph, estimateRemaining(blocks, paragraph))
     }
 
     function restore() {
@@ -59,6 +61,6 @@ export function useReadingPosition(id: string, start: Progress | undefined, hide
       window.clearTimeout(timer)
       flush()
     }
-  }, [start, id, hide])
+  }, [start, hide])
   return prose
 }

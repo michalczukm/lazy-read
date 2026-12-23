@@ -39,7 +39,7 @@ export function Reader({ article, back, appearance, refresh, offline }: ReaderPr
   const [size, setSize] = useState(() => Number(localStorage.getItem('textSize')) || 110)
   const [spacing, setSpacing] = useState(() => Number(localStorage.getItem('spacing')) || 160)
   const [reading, setReading] = useState<Reading & { progress: Progress }>()
-  const prose = useReadingPosition(article.id, reading?.progress, setHidden)
+  const prose = useReadingPosition(article, reading?.progress, setHidden)
   const markup = useMemo(() => ({ __html: reading?.html || '' }), [reading])
   useEffect(() => {
     localStorage.setItem('textSize', String(size))
@@ -66,7 +66,7 @@ export function Reader({ article, back, appearance, refresh, offline }: ReaderPr
       closed = true
       revoke()
     }
-  }, [article.id])
+  }, [])
 
   return (
     <main className="reader">

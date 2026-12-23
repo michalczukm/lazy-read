@@ -2,7 +2,7 @@ import type { Article, Edit, Library, Reading } from '../shared'
 import { escapeText, maxReadingBytes, portableBytes, readingMinutes } from '../content/text'
 import { normalizedUrl, publicUrl } from '../server/url'
 import { api, ApiError } from './api'
-import { localProgress, pendingProgress, remainingMinutes, remapProgress, syncProgress } from './progress'
+import { deviceId, localProgress, pendingProgress, remainingMinutes, syncProgress } from './progress'
 import { savedCopy, savedLibrary, updateLibrary, type DeviceLibrary } from './offline'
 import { isLocal, session } from './session'
 import { acquire } from './import'
@@ -111,14 +111,13 @@ export async function prepareNext(active: () => boolean) {
   await navigator.locks.request('lazy-read-prepare', async () => {
     const pending = (await savedLibrary())?.articles.find(a => a.url && a.status === 'preparing')
     if (!pending || !active() || !navigator.onLine || started !== session()) return
-    const result = await acquire(pending.url, async () => {
-      const current = (await savedLibrary())?.articles.find(a => a.id === pending.id)
-      return current?.status === 'preparing' && current.url === pending.url
-    })
+    const matches = (a: Article) => deviceId(a) === deviceId(pending) && a.status === 'preparing' &&
+      normalizedUrl(new URL(a.url)) === normalizedUrl(new URL(pending.url))
+    const result = await acquire(pending.url, async () => !!(await savedLibrary())?.articles.some(matches))
     if (started !== session() || (!result && !navigator.onLine)) return
     await updateLibrary((library, copies) => {
-      const article = library.articles.find(a => a.id === pending.id && a.url === pending.url)
-      if (started !== session() || article?.status !== 'preparing') return
+      const article = library.articles.find(matches)
+      if (started !== session() || !article) return
       if (!result) {
         article.status = 'failed'
         return
@@ -128,7 +127,7 @@ export async function prepareNext(active: () => boolean) {
       article.minutes = minutes
       article.status = 'ready'
       const { id, contentVersion } = article
-      const { paragraph } = localProgress(id, article.progress)
+      const { paragraph } = localProgress(article)
       queue(library, { action: 'metadata', id, title, minutes, paragraph, remainingMinutes: remainingMinutes(copy.reading.html, paragraph) })
       return copies.put({ ...copy, contentVersion }, id)
     })
@@ -173,19 +172,21 @@ async function flush(active: () => boolean) {
       }
       const article = library.articles.find(a => a.id === id)
       if (!article) return
+      // A concurrent save can assign the Cloud ID while the download or reader is still open.
+      article.captureId = id
       article.id = mapped
       const copy = await copies.get(id)
       if (copy) {
         await copies.put(copy, mapped)
         await copies.delete(id)
       }
-      remapProgress(id, mapped)
     })
   }
 }
 
 export function deviceArticle(remote: Article, previous?: Article): Article {
   if (!remote.url) return remote
+  if (previous?.captureId) remote = { ...remote, captureId: previous.captureId }
   if (previous?.status === 'ready') {
     return { ...remote, status: 'ready', title: previous.title, minutes: previous.minutes }
   }

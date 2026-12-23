@@ -83,8 +83,9 @@ export async function snapshot(): Promise<DeviceSnapshot> {
   await Promise.all(articles.map(async article => {
     const copy = await tx.objectStore('copies').get(article.id)
     if (copy && copy.contentVersion === article.contentVersion) copies[article.id] = copy
-    const { paragraph, version } = localProgress(article.id, article.progress)
+    const { paragraph, version } = localProgress(article)
     article.progress = { paragraph, version }
+    delete article.captureId
   }))
   if (locked() || started !== session()) throw new DOMException('Session changed.', 'AbortError')
   return { articles, copies, revision }
@@ -93,10 +94,10 @@ export async function snapshot(): Promise<DeviceSnapshot> {
 export function matchesSnapshot(device: DeviceLibrary, expected: DeviceSnapshot) {
   return (device.revision ?? 0) === expected.revision &&
     device.articles.length === expected.articles.length &&
-    device.articles.every(({ id, progress }, index) => {
-      const current = localProgress(id, progress)
+    device.articles.every((article, index) => {
+      const current = localProgress(article)
       const saved = expected.articles[index]
-      return saved.id === id && current.paragraph === saved.progress.paragraph && current.version === saved.progress.version
+      return saved.id === article.id && current.paragraph === saved.progress.paragraph && current.version === saved.progress.version
     })
 }
 
@@ -221,9 +222,9 @@ export async function openReading(article: Article, urls: string[]): Promise<Rea
     if (!canSync()) {
       for (const path of copy.reading.images) html = html.replaceAll(`src="${path}"`, '')
     }
-    return { ...copy.reading, html, progress: localProgress(article.id, article.progress) }
+    return { ...copy.reading, html, progress: localProgress(article) }
   }
   if (!canSync() || article.linkOnly) throw new ApiError('This article isn’t available on this device.', 404)
   const reading = await api<Reading & { progress: Progress }>('articles/' + article.id)
-  return { ...reading, progress: localProgress(article.id, reading.progress) }
+  return { ...reading, progress: localProgress(article, reading.progress) }
 }
