@@ -1,6 +1,6 @@
 # lazy-read
 
-An iPhone-first reader for public articles and pasted text. Start with **Local** to keep a library on this device without signing in. Choose **Cloud** to sync links, pasted text, priorities and reading progress. Each device downloads web articles and illustrations for offline reading. Cloud also supports the [iPhone Shortcut](docs/shortcut.md) and [MCP clients](docs/mcp.md) such as Codex CLI or [ChatGPT](docs/chatgpt.md).
+An iPhone-first reader for public web articles. Start with **Local** to keep a library on this device without signing in. Choose **Cloud** to sync links, priorities and reading progress. Each device downloads web articles and illustrations for offline reading. Cloud also supports the [iPhone Shortcut](docs/shortcut.md) and [MCP clients](docs/mcp.md) such as Codex CLI or [ChatGPT](docs/chatgpt.md).
 
 [Reader guide](docs/reader.md) · [Local storage and import research](docs/research/local-first.md)
 

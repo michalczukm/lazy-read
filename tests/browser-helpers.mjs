@@ -38,10 +38,40 @@ export function see(text) {
   return browser('wait', '--fn', `document.body.innerText.includes(${JSON.stringify(text)})`)
 }
 
-export async function saveText(text) {
-  await click('Plain text')
-  await browser('find', 'label', 'Article text', 'fill', text)
-  await click('Save')
-  await browser('wait', 'input[type=url]')
-  await see(text.split('\n')[0])
+export async function seedLegacyNote(text) {
+  const title = text.split('\n')[0]
+  const request = run('agent-browser', ['--session', session, 'eval', '--stdin'], { timeout: 20_000 })
+  request.child.stdin.end(`new Promise((resolve, reject) => {
+    const open = indexedDB.open('lazy-read')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const db = open.result
+      const tx = db.transaction(['library', 'copies'], 'readwrite')
+      const library = tx.objectStore('library')
+      const previous = library.get('owner')
+      previous.onsuccess = () => {
+        const state = previous.result ?? { articles: [], expiresAt: 0, outbox: [] }
+        const id = crypto.randomUUID()
+        const html = ${JSON.stringify(text)}.split(/\\n+/).map(line => {
+          const p = document.createElement('p')
+          p.textContent = line
+          return p.outerHTML
+        }).join('')
+        state.articles.unshift({ id, title: ${JSON.stringify(title)}, url: '', status: 'ready', createdAt: Date.now(),
+          archived: false, upNext: null, progress: { paragraph: 0, version: 0 }, minutes: 1 })
+        if (localStorage.getItem('session') !== 'local') state.outbox.push({ id, action: 'text', opId: crypto.randomUUID() })
+        state.revision = (state.revision ?? 0) + 1
+        library.put(state, 'owner')
+        tx.objectStore('copies').put({ reading: { html, byline: '', language: '', images: [], frameBlocked: true }, images: {} }, id)
+      }
+      tx.onabort = () => reject(tx.error)
+      tx.oncomplete = () => {
+        db.close()
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+        resolve(true)
+      }
+    }
+  })`)
+  await request
+  await see(title)
 }

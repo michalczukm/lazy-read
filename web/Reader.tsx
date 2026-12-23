@@ -75,9 +75,11 @@ export function Reader({ article, back, appearance, refresh, offline }: ReaderPr
           <ArrowLeft size={21} aria-hidden="true" /> <span>Back</span>
         </button>
         {article.url && <ArticleView offline={offline} url={article.url} frameBlocked={reading?.frameBlocked ?? true} />}
-        <button className="lazy-button lazy-button--icon" aria-label="Text settings"
-          aria-expanded={settings} onClick={() => setSettings(!settings)}>Aa</button>
-        {appearance}
+        <div className="reader-tools">
+          <button className="lazy-button lazy-button--icon" aria-label="Text settings"
+            aria-expanded={settings} onClick={() => setSettings(!settings)}>Aa</button>
+          {appearance}
+        </div>
         {settings && (
           <section className="text-settings" aria-label="Text settings">
             <TextSetting label="Text size" value={size} min={90} max={190} change={setSize} />

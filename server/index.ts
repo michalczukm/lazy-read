@@ -50,7 +50,7 @@ async function readJson(request: Request, limit?: number): Promise<Record<string
 }
 
 async function route(request: Request, env: Env, ctx: ExecutionContext) {
-  const { pathname, origin, protocol } = new URL(request.url);
+  const { pathname, origin, protocol, searchParams } = new URL(request.url);
   if (pathname === "/mcp" || pathname.startsWith("/oauth/") || pathname.startsWith("/.well-known/")) {
     if (protocol !== "https:") return error(403, "Use HTTPS to connect an MCP client.");
     return oauth(request, env, ctx);
@@ -81,6 +81,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     const { title, minutes, copy, fingerprint } = result;
     const data = new FormData();
     data.set("article", JSON.stringify({ title, minutes, reading: copy.reading, fingerprint }));
+    if (searchParams.has("images") && result.template) data.set("template", result.template);
     for (const [path, image] of Object.entries(copy.images)) data.set(path, image, "image");
     return new Response(data);
   }

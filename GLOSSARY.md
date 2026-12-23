@@ -1,11 +1,11 @@
 # lazy-read
 
-lazy-read lets one reader collect public web articles and pasted text for reading on their devices.
+lazy-read lets one reader collect public web articles for reading on their devices.
 
 ## Language
 
 **Article**:
-A piece of writing saved from a public web page or pasted as plain text.
+A piece of writing saved from a public web page. Older libraries can also contain plain-text notes.
 _Avoid_: Post, story
 
 **Library**:

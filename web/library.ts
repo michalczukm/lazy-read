@@ -1,11 +1,10 @@
-import type { Article, Edit, Library, Reading } from '../shared'
-import { escapeText, maxReadingBytes, portableBytes, readingMinutes } from '../content/text'
+import type { Article, Edit, Library } from '../shared'
 import { normalizedUrl, publicUrl } from '../server/url'
 import { api, ApiError } from './api'
 import { deviceId, localProgress, pendingProgress, remainingMinutes, syncProgress } from './progress'
 import { savedCopy, savedLibrary, updateLibrary, type DeviceLibrary } from './offline'
 import { isLocal, session } from './session'
-import { acquire } from './import'
+import { acquire, fillImages } from './import'
 
 export type Change = Edit
   | { action: 'save', id: string, url: string, createdAt: number }
@@ -14,14 +13,6 @@ export type Change = Edit
 
 function queue(library: DeviceLibrary, change: Change) {
   if (!isLocal()) library.outbox.push({ opId: crypto.randomUUID(), ...change })
-}
-
-function create(url: string): Article {
-  return {
-    id: crypto.randomUUID(), url, title: '', createdAt: Date.now(),
-    archived: false, upNext: null, progress: { paragraph: 0, version: 0 },
-    status: 'preparing', minutes: null,
-  }
 }
 
 export async function saveLink(input: string) {
@@ -34,30 +25,14 @@ export async function saveLink(input: string) {
       if (existing.archived) editArticle(library, { id: existing.id, action: 'restore' })
       return
     }
-    const article = create(url.href)
+    const article: Article = {
+      id: crypto.randomUUID(), url: url.href, title: '', createdAt: Date.now(),
+      archived: false, upNext: null, progress: { paragraph: 0, version: 0 },
+      status: 'preparing', minutes: null,
+    }
     if (!isLocal()) article.linkOnly = true
     library.articles.unshift(article)
     queue(library, { action: 'save', id: article.id, url: article.url, createdAt: article.createdAt })
-  })
-}
-
-export async function saveText(input: string) {
-  const text = input.trim()
-  if (!text) throw new ApiError('Paste some text first.', 400)
-  const lines = text.split(/[\r\n]+/)
-  const article = create('')
-  article.title = lines[0].slice(0, 100)
-  article.minutes = readingMinutes(text.split(/\s+/).length)
-  article.status = 'ready'
-  const html = lines.map(line => `<p>${escapeText(line)}</p>`).join('')
-  const reading: Reading = { html, byline: '', language: '', frameBlocked: true, images: [] }
-  if (portableBytes(reading) > maxReadingBytes) {
-    throw new ApiError('This text is too long. Save it in smaller parts.', 400)
-  }
-  await updateLibrary((library, copies) => {
-    library.articles.unshift(article)
-    void copies.put({ reading, images: {} }, article.id)
-    queue(library, { action: 'text', id: article.id })
   })
 }
 
@@ -95,6 +70,25 @@ export async function organize(edit: Edit) {
   await updateLibrary((library, copies) => {
     editArticle(library, edit)
     if (edit.action === 'delete') void copies.delete(edit.id)
+  })
+}
+
+export async function downloadImages(article: Article) {
+  const started = session()
+  const matches = (item: Article) => item.id === article.id && item.contentVersion === article.contentVersion &&
+    item.url === article.url && item.status === 'ready'
+  const fresh = await acquire(article.url, async () => !!(await savedLibrary())?.articles.some(matches), true)
+  if (!fresh?.template) throw new ApiError('No images could be downloaded.', 422)
+  const { template } = fresh
+  await updateLibrary(async (library, copies) => {
+    const saved = await copies.get(article.id)
+    if (started !== session() || !library.articles.some(matches) || !saved || saved.contentVersion !== article.contentVersion) {
+      throw new ApiError('The article changed. Try again.', 409)
+    }
+    const merged = fillImages(saved, template, fresh.copy.images)
+    if (!merged) throw new ApiError('The page has changed. Your saved copy is unchanged.', 409)
+    if (merged === saved) throw new ApiError('No additional images could be downloaded.', 422)
+    await copies.put({ ...merged, contentVersion: saved.contentVersion }, article.id)
   })
 }
 

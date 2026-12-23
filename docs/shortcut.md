@@ -1,6 +1,6 @@
 # Save to lazy-read on iPhone
 
-This Shortcut always saves to Cloud. For Local, copy the link, open the installed reader and tap **Paste & Save**.
+This Shortcut always saves to Cloud. For Local, copy the link, paste it into **Article URL** in the installed reader and tap **Save**.
 
 You need your library’s HTTPS address and an internet connection. Set this up once in Apple Shortcuts. The action appears in the Share sheet and leaves you in the app you shared from.
 

@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bookmark, BookmarkMinus, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bookmark, BookmarkMinus, ImageDown, Trash2 } from 'lucide-react'
 import type { Article, Edit } from '../shared'
 import { messageFor } from './api'
-import { organize } from './library'
+import { downloadImages, organize } from './library'
 import './organize.css'
 
 export function articleName(article: Article) {
   return article.title || article.url.replace(/^https?:\/\//, '')
 }
+
+type Action = Edit['action'] | 'images'
 
 type ActionsProps = {
   article: Article
@@ -24,7 +26,8 @@ export function ArticleActions({ article, priorities, canMove, deleting, refresh
   const [confirming, setConfirming] = useState(!!deleting)
   const cancel = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(true)
-  const [busy, setBusy] = useState(false)
+  const [pending, setPending] = useState<Action>()
+  const busy = !!pending
   const [error, setError] = useState('')
 
   // Moving a row remounts its action button, so restore focus after React commits the new list.
@@ -37,16 +40,19 @@ export function ArticleActions({ article, priorities, canMove, deleting, refresh
     if (confirming) cancel.current?.focus()
   }, [confirming])
 
-  async function change(action: Edit['action'], before?: string | null) {
-    setBusy(true)
+  async function change(action: Action, before?: string | null) {
+    setPending(action)
     try {
-      await organize({ action, id: article.id, before, archived: article.archived, confirmed: confirming })
+      if (action === 'images') await downloadImages(article)
+      else await organize({ action, id: article.id, before, archived: article.archived, confirmed: confirming })
       await refresh()
       setOpen(false)
     } catch (error) {
-      setError(messageFor(error))
+      setError(error instanceof DOMException && error.name === 'QuotaExceededError'
+        ? 'Could not save on this device. Check your storage and try again.'
+        : messageFor(error))
     } finally {
-      setBusy(false)
+      setPending(undefined)
     }
   }
 
@@ -99,6 +105,12 @@ export function ArticleActions({ article, priorities, canMove, deleting, refresh
                 <Archive aria-hidden="true" size={20} /> Archive article
               </button>
             </>
+          )}
+          {article.url && article.status === 'ready' && (
+            <button className="lazy-button" disabled={busy || !navigator.onLine} onClick={() => change('images')}>
+              <ImageDown aria-hidden="true" size={20} />
+              {pending === 'images' ? 'Downloading…' : 'Download images'}
+            </button>
           )}
           <button className="lazy-button danger" disabled={busy} onClick={() => setConfirming(true)}>
             <Trash2 aria-hidden="true" size={20} /> Delete

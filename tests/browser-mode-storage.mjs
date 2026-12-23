@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate, saveText, see } from './browser-helpers.mjs'
+import { browser, click, evaluate, seedLegacyNote, see } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 import { html, page, prepared, publisher } from './publisher.mjs'
@@ -34,7 +34,7 @@ try {
   await browser('wait', '[aria-label=Local]')
   await click('Local')
   await browser('wait', 'input[type=url]')
-  await saveText('Device notes')
+  await seedLegacyNote('Device notes')
   for (const key of ['cloudUntil', 'session']) {
     await preview()
     await failWrite(key)

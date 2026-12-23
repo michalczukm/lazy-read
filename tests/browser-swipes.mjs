@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
-import { browser, click, evaluate, saveText, see, signIn } from './browser-helpers.mjs'
+import { browser, click, evaluate, seedLegacyNote, see, signIn } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 
@@ -44,9 +44,9 @@ for (const mode of ['Cloud', 'Local']) {
       await click('Local')
       await browser('wait', 'input[type=url]')
     }
-    await saveText('Winter\n' + 'Ice on the windows and snow on the ground.\n'.repeat(45))
-    await saveText('Autumn')
-    await saveText('Spring')
+    await seedLegacyNote('Winter\n' + 'Ice on the windows and snow on the ground.\n'.repeat(45))
+    await seedLegacyNote('Autumn')
+    await seedLegacyNote('Spring')
     if (owner) {
       for (let i = 0; i < 50 && (await owner.library()).articles.length < 3; i++) await delay(100)
       assert.equal((await owner.library()).articles.length, 3)
