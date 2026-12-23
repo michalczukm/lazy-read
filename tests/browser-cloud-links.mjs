@@ -9,6 +9,7 @@ let edition = 'First edition'
 const requests = []
 const app = await serve(publisher(link => {
   requests.push(link.pathname)
+  if (link.pathname === '/favicon.ico') return illustration({ pathname: '/valley.png' })
   if (link.pathname !== '/reading') return illustration(link)
   const extra = '<p>The autumn leaves have started to fall.</p>'.repeat(48)
   return edition ? html(illustrated.replaceAll('Seasons in the valley', edition).replace('</article>', extra + '</article>'))
@@ -90,6 +91,7 @@ try {
   await click('Close settings')
   await click('Retry')
   await see('Available offline')
+  await browser('wait', '--fn', 'document.querySelector(".site-icon img")?.naturalWidth > 0')
   await click('New edition')
   await browser('wait', '--fn', 'document.querySelector("article img")?.naturalWidth > 0')
   await click('Back')

@@ -13,8 +13,8 @@ export function Assistance() {
         }} />
       <span>Assisted import
         <small id="assistance-note">
-          If an article or image is blocked, lazy-read sends the URL to its server once to fetch the article.
-          The helper keeps no text or images. Cloud syncs links separately.
+          If blocked, the server fetches the article URL once. For icons it gets only the site address.
+          It keeps no content. Cloud syncs links separately.
         </small>
       </span>
     </label>

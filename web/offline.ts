@@ -4,6 +4,7 @@ import type { Change } from './library'
 import { canSync, isLocal, locked, session } from './session'
 import { deviceId, forgetPositions, localProgress, pendingProgress } from './progress'
 import { api, ApiError, request } from './api'
+import { acquireIcon } from './import'
 
 export type DeviceLibrary = Library & { revision?: number, outbox: (Change & { opId: string })[] }
 export type Copy = { reading: Reading, images: Record<string, Blob>, missingImages?: boolean }
@@ -25,6 +26,45 @@ const storage = openDB<Device>('lazy-read', 1, {
 
 export type CopyStatus = 'complete' | 'text' | 'online'
 export type Availability = Record<string, CopyStatus>
+
+const iconCache = 'lazy-read-icons'
+
+export function clearIcons() {
+  return caches.delete(iconCache)
+}
+
+export function forgetIcons(removed: string[], kept: Article[]) {
+  if (!removed.length) return
+  const unused = new Set(removed.map(url => new URL(url).origin))
+  for (const article of kept) {
+    if (article.url) unused.delete(new URL(article.url).origin)
+  }
+  for (const origin of unused) {
+    // Queue deletion behind any icon still downloading for this site.
+    void navigator.locks.request('icon:' + origin, async () => {
+      const cache = await caches.open(iconCache)
+      await cache.delete(origin)
+    }).catch(() => {})
+  }
+}
+
+export async function siteIcon(origin: string, offline: boolean) {
+  const started = session()
+  return navigator.locks.request('icon:' + origin, async () => {
+    const cache = await caches.open(iconCache)
+    const cached = await cache.match(origin)
+    if (started !== session() || locked()) return
+    if (cached?.status === 200) return cached.blob()
+    if (offline || !navigator.onLine || Number(cached?.headers.get('Expires-At')) > Date.now()) return
+    const result = await acquireIcon(origin)
+    if (!result || started !== session() || locked()) return
+    const response = result instanceof Blob ? new Response(result) : new Response(null, {
+      status: 204, headers: { 'Expires-At': String(Date.now() + result.retryAfter) },
+    })
+    await cache.put(origin, response).catch(() => {})
+    if (result instanceof Blob) return result
+  })
+}
 
 function normalize(data?: DeviceLibrary): DeviceLibrary {
   const library = data ?? { articles: [], expiresAt: 0, outbox: [] }
@@ -104,8 +144,10 @@ export function matchesSnapshot(device: DeviceLibrary, expected: DeviceSnapshot)
 export async function replaceLibrary(
   data: Snapshot, expiresAt = 0, check?: (device: DeviceLibrary) => void,
 ): Promise<void> {
+  let previous: Article[] = []
   await updateLibrary((device, copies) => {
     check?.(device)
+    previous = device.articles
     device.articles = data.articles
     device.expiresAt = expiresAt
     device.outbox = []
@@ -117,6 +159,7 @@ export async function replaceLibrary(
       }),
     ])
   }, expiresAt ? crypto.randomUUID() : undefined)
+  forgetIcons(previous.map(article => article.url).filter(Boolean), data.articles)
   forgetPositions()
 }
 

@@ -1,5 +1,6 @@
 import { publicUrl } from "./url";
 import { deviceCopy } from "../content/extract";
+import { favicon } from "../content/images";
 import { maxMetadataLength } from "../content/text";
 import { fetchRemote } from "./remote";
 import { z } from "zod";
@@ -76,8 +77,14 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     const url = publicUrl(body.url);
     if (!url || Object.keys(body).length !== 1) return error(400, "Enter one public HTTPS article URL.");
     const ip = request.headers.get("CF-Connecting-IP") ?? "local";
-    const check = await env.LIMITER.limit({ key: "assist:" + ip });
+    const icon = searchParams.has("icon");
+    const check = await env.LIMITER.limit({ key: (icon ? "icon:" : "assist:") + ip });
     if (!check.success) return error(429, "Too many imports. Try again in a minute.");
+    if (icon) {
+      if (url.href !== url.origin + "/") return error(400, "Send only the site address.");
+      const image = await favicon(url.origin, fetchRemote).catch(() => null);
+      return image ? new Response(image) : new Response(null, { status: 204 });
+    }
     const result = await deviceCopy(url.href, fetchRemote).catch(() => null);
     if (!result) return error(422, "Could not prepare this article.");
     const { title, minutes, copy, fingerprint } = result;
