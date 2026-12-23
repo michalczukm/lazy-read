@@ -64,7 +64,7 @@ try {
   await evaluate("Object.defineProperty(navigator, 'serviceWorker', { value: undefined }); true")
   await click('Actions for A guide to article parsing')
   await click('Delete')
-  await click('Delete permanently')
+  await click('Delete article')
   await see('finish downloading the app')
 
   await browser('set', 'offline', 'on')

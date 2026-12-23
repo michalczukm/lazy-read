@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, CircleCheck, Clock3, Cloud, Download, FileText } from 'lucide-react'
+import { ArrowUpRight, CircleCheck, Cloud, Download, FileText } from 'lucide-react'
 import type { Article } from '../shared'
 import { messageFor } from './api'
 import { articleName } from './ArticleActions'
@@ -31,7 +31,7 @@ function SiteIcon({ origin, initial, offline }: { origin?: string, initial: stri
     let url: string | undefined
     let closed = false
     const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting) return
+      if (closed || !entry.isIntersecting) return
       observer.disconnect()
       siteIcon(origin, offline).then(image => {
         if (!image || closed) return
@@ -70,7 +70,7 @@ export function ArticleLink({ article, open, refresh, offline, availability }: L
   const saved = age(article.createdAt)
   const url = article.url ? new URL(article.url) : undefined
   const source = url?.hostname.replace(/^www\./, '') || 'Pasted text'
-  const icon = <SiteIcon key={url?.origin} origin={url?.origin} initial={source[0]} offline={offline} />
+  const icon = <SiteIcon key={url?.origin} origin={url?.origin} initial={source[0]} offline={offline || article.status === 'preparing'} />
 
   async function tryAgain() {
     setError('')
@@ -91,13 +91,12 @@ export function ArticleLink({ article, open, refresh, offline, availability }: L
     return (
       <button disabled={offline && status === 'online'} aria-describedby={article.id + '-details'}
         id={article.id} className="article-link" aria-label={name} onClick={() => open(article.id)}>
-        {icon}
         <strong>{name}</strong>
         <span id={article.id + '-details'} className="lazy-note article-details">
-          <span>{source}</span>
+          <span className="source">{icon}{source}</span>
           <span>
             <span className="duration" title="Estimated reading time">
-              <Clock3 size={14} aria-hidden="true" /> {article.minutes} min read
+              {article.minutes} min<span className="lazy-sr-only"> read</span>
             </span> ·{' '}
             <span className="age">{saved}{' '}
               <span className={'availability ' + status} title={label}>
@@ -114,9 +113,9 @@ export function ArticleLink({ article, open, refresh, offline, availability }: L
     <div className="unprepared">
       <a className="article-link" href={offline ? undefined : article.url} aria-disabled={offline}
         target="_blank" rel="noopener noreferrer">
-        {icon}
         <strong>{name}</strong>
         <span className="lazy-note">
+          {icon}
           {article.status === 'preparing' ? offline ? 'Waiting for connection' : 'Preparing…' : 'Reader unavailable'}
           {' · '}<span className="age">{saved}</span>
           {!offline && <> · <span className="original">Original <ArrowUpRight aria-hidden="true" size={15} /></span></>}

@@ -39,6 +39,7 @@ const manifest = z.strictObject({ version: z.literal(1), articles: z.array(artic
 })
 const record = z.strictObject({
   reading: readingSchema, types: z.array(z.string().max(32)).max(maxImages),
+  missingImages: z.boolean().optional(),
 }).refine(({ reading, types }) => types.length === reading.images.length)
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
 
@@ -57,10 +58,10 @@ async function checksum(bytes: Uint8Array<ArrayBuffer>) {
 }
 
 function checkedRecord(value: unknown, base: string) {
-  const { reading, types } = record.parse(value)
+  const { reading, types, missingImages } = record.parse(value)
   if (!sanitizeReading(reading, base)) throw new Error('Invalid article')
   limit(portableBytes(reading), maxReadingBytes)
-  return { reading, types }
+  return { reading, types, missingImages }
 }
 
 export async function exportBackup({ articles, copies }: Snapshot) {
@@ -76,10 +77,10 @@ export async function exportBackup({ articles, copies }: Snapshot) {
   addJson('manifest.json', manifest.parse({ version: 1, articles: portable }))
   for (const [index, article] of articles.entries()) {
     if (article.status !== 'ready') continue
-    const { reading: stored, images } = copies[article.id]
+    const { reading: stored, images, missingImages } = copies[article.id]
     const { progress, ...reading } = stored as typeof stored & { progress?: unknown }
     const types = reading.images.map(path => images[path].type)
-    addJson(index + '.json', checkedRecord({ reading, types }, article.url))
+    addJson(index + '.json', checkedRecord({ reading, types, missingImages }, article.url))
     const accept = imageBudget()
     for (const [i, path] of reading.images.entries()) {
       const image = images[path]
@@ -121,7 +122,7 @@ export async function readBackup(file: Blob): Promise<Snapshot> {
   for (const [index, article] of articles.entries()) {
     if (article.status === 'preparing') article.status = 'failed'
     if (article.status !== 'ready') continue
-    const { reading, types } = checkedRecord(decode(take(index + '.json')), article.url)
+    const { reading, types, missingImages } = checkedRecord(decode(take(index + '.json')), article.url)
     const images: Record<string, Blob> = {}
     const accept = imageBudget()
     for (const [i, path] of reading.images.entries()) {
@@ -129,7 +130,7 @@ export async function readBackup(file: Blob): Promise<Snapshot> {
       if (!accept(types[i], data)) throw new Error('Invalid image')
       images[path] = new Blob([data], { type: types[i] })
     }
-    copies[article.id] = { reading, images }
+    copies[article.id] = { reading, images, missingImages }
   }
   if (Object.keys(files).length) throw new Error('Unexpected files')
   return { articles, copies }

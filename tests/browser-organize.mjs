@@ -34,12 +34,12 @@ try {
   await menu('newer')
   await click('Add to Up next')
   await browser('wait', '--fn', 'document.querySelectorAll("section[aria-labelledby=up-next] li").length === 2')
-  await menu('older')
-  await click('Move down')
+  await click('Reorder')
+  await click('Move down example.org/older')
   await order('newer', 'older')
-  await menu('older')
-  await click('Move up')
+  await click('Move up example.org/older')
   await order('older', 'newer')
+  await click('Done')
 
   await browser('set', 'offline', 'on')
   await menu('older')
@@ -69,8 +69,9 @@ try {
   await order('newer', 'older')
   await menu('newer')
   await click('Delete')
-  await click('Delete permanently')
+  await click('Delete article')
   await order('older')
+  await browser('wait', '--fn', '!document.querySelector(".undo")')
   for (let i = 0; i < 50 && (await owner.library()).articles.length > 1; i++) {
     await new Promise(resolve => setTimeout(resolve, 100))
   }

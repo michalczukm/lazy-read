@@ -35,6 +35,7 @@ function library() {
 test('a portable ZIP preserves the Inbox, Up next, Archive, paragraphs and illustrations without session data', async () => {
   const snapshot = library()
   const [note, web] = snapshot.articles
+  snapshot.copies[web.id].missingImages = true
   const articles = [note, { ...web, captureId: 'private', linkOnly: true }]
   const file = await exportBackup({ ...snapshot, articles, session: 'private', outbox: [{ opId: 'private' }] })
   assert.equal(file.type, 'application/zip')
@@ -43,6 +44,7 @@ test('a portable ZIP preserves the Inbox, Up next, Archive, paragraphs and illus
   assert.ok(Object.values(entries).every(bytes => !Buffer.from(bytes).includes('private')))
   const restored = await readBackup(file)
   assert.deepEqual(restored.articles, snapshot.articles)
+  assert.equal(restored.copies[web.id].missingImages, true)
   for (const { id } of restored.articles) assert.deepEqual(restored.copies[id].reading, snapshot.copies[id].reading)
   const blob = restored.copies[snapshot.articles[1].id].images[path]
   assert.equal(blob.type, 'image/png')

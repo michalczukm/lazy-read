@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Bookmark, Clock3, Ellipsis, GripVertical, Search } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Bookmark, Check, Clock3, Ellipsis, Search } from 'lucide-react'
 import Fuse from 'fuse.js/basic'
-import type { Availability } from './offline'
-import type { Article } from '../shared'
-import { usePriorityDrag } from './usePriorityDrag'
+import { visibleArticles, type Availability, type Undo } from './offline'
+import type { Article, Edit } from '../shared'
+import { organize } from './library'
+import { messageFor } from './api'
 import { SaveArticle } from './SaveArticle'
 import { ArticleRow } from './ArticleRow'
 import { ArticleLink } from './ArticleLink'
@@ -32,10 +33,42 @@ type QueueProps = {
   copies: Availability
   appearance: ReactNode
   articles: Article[]
+  undo?: Undo[]
   refresh: () => Promise<void>
 }
 
-export function Queue({ articles: library, refresh, appearance, offline, copies, local }: QueueProps) {
+const notices = {
+  archive: 'Archived', restore: 'Restored to Inbox', delete: 'Deleted',
+  pin: 'Added to Up next', unpin: 'Unpinned', move: 'Reordered',
+}
+
+function Notice({ item, title, undo }: { item: Undo, title?: string, undo: () => void }) {
+  const button = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    const target = button.current
+    return () => {
+      if (document.activeElement !== target) return
+      requestAnimationFrame(() => {
+        const row = Array.from(document.querySelectorAll<HTMLButtonElement>('.dots')).find(el => {
+          const box = el.getBoundingClientRect()
+          return box.top >= 0 && box.bottom <= innerHeight
+        })
+        const previous = document.getElementById('actions-' + item.id)
+        const destination = previous ?? row ?? document.querySelector<HTMLElement>('.collection h1')
+        destination?.focus({ preventScroll: true })
+      })
+    }
+  }, [item.id])
+  return (
+    <div className="undo">
+      <span role="status">{notices[item.action]}{title && ' · ' + title}</span>
+      <button ref={button} className="lazy-button" onClick={undo}>Undo</button>
+    </div>
+  )
+}
+
+export function Queue({ articles: saved, undo, refresh, appearance, offline, copies, local }: QueueProps) {
+  const library = useMemo(() => visibleArticles({ articles: saved, undo }), [saved, undo])
   const [archived, setArchived] = useState(false)
   const [query, setQuery] = useState<string>()
   const searchField = useRef<HTMLInputElement>(null)
@@ -55,7 +88,17 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
   const priorities = articles.filter(article => article.upNext !== null)
     .sort((a, b) => a.upNext! - b.upNext!)
   const recent = articles.filter(article => article.upNext === null)
-  const { drag, grip, move, error } = usePriorityDrag(refresh)
+  const [reordering, setReordering] = useState(false)
+  const [error, setError] = useState('')
+  async function change(edit: Edit | { action: 'undo', token: string }) {
+    setError('')
+    try {
+      await organize(edit)
+      await refresh()
+    } catch (error) {
+      setError(messageFor(error))
+    }
+  }
   const [selection, select] = useState<{ id: string, deleting?: boolean }>()
   const selected = library.find(article => article.id === selection?.id || deviceId(article) === selection?.id)
   const [reading, setReading] = useState(linkedArticle)
@@ -91,28 +134,33 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
       article={current} refresh={refresh} appearance={appearance} back={back} />
   }
 
-  function list(rows: Article[]) {
+  function list(rows: Article[], reorder = false) {
     return (
       <ol className="articles">
-        {rows.map(article => (
+        {rows.map((article, i) => (
           <ArticleRow key={article.id} id={article.id}
-            className={drag?.id === article.id ? 'dragging' : drag?.target?.before === article.id ? 'insert-before' : ''}
-            add={inbox && article.upNext === null ? () => move(article.id, { action: 'pin' }) : undefined}
+            add={inbox && article.upNext === null ? () => change({ id: article.id, action: 'pin' }) : undefined}
             requestDelete={() => select({ id: article.id, deleting: true })}>
-            {inbox && (
-              <button className="lazy-button lazy-button--icon grip" tabIndex={-1}
-                aria-label={`Drag ${articleName(article)}`} aria-haspopup="dialog"
-                {...grip(article, () => select({ id: article.id }))}>
-                <GripVertical aria-hidden="true" />
+            <ArticleLink offline={offline} availability={copies[article.id]?.status} article={article} open={open} refresh={refresh} />
+            {searching && <span className="lazy-note">{article.archived ? 'Archive' : 'Inbox'}</span>}
+            {reorder ? (
+              <div className="moves">
+                <button className="lazy-button lazy-button--icon" disabled={!i} aria-label={'Move up ' + articleName(article)}
+                  onClick={() => change({ action: 'move', id: article.id, before: rows[i - 1].id })}>
+                  <ArrowUp aria-hidden="true" />
+                </button>
+                <button className="lazy-button lazy-button--icon" disabled={i === rows.length - 1} aria-label={'Move down ' + articleName(article)}
+                  onClick={() => change({ action: 'move', id: article.id, before: rows[i + 2]?.id ?? null })}>
+                  <ArrowDown aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <button className="lazy-button lazy-button--icon dots" id={'actions-' + article.id}
+                aria-label={`Actions for ${articleName(article)}`} aria-haspopup="dialog" aria-expanded={selected === article}
+                onClick={() => select(selected === article ? undefined : { id: article.id })}>
+                <Ellipsis aria-hidden="true" />
               </button>
             )}
-            <ArticleLink offline={offline} availability={copies[article.id]} article={article} open={open} refresh={refresh} />
-            {searching && <span className="lazy-note">{article.archived ? 'Archive' : 'Inbox'}</span>}
-            <button className="lazy-button lazy-button--icon" id={'actions-' + article.id}
-              aria-label={`Actions for ${articleName(article)}`} aria-haspopup="dialog"
-              onClick={() => select({ id: article.id })}>
-              <Ellipsis aria-hidden="true" />
-            </button>
           </ArticleRow>
         ))}
       </ol>
@@ -120,17 +168,17 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
   }
 
   return (
-    <main>
+    <main className={undo?.length ? 'has-undo' : undefined}>
       <div className="collection">
-        <h1>{searching ? 'Search' : archived ? 'Archive' : 'Inbox'}</h1>
+        <h1 tabIndex={-1}>{searching ? 'Search' : archived ? 'Archive' : 'Inbox'}</h1>
         {searching ? (
           <button className="lazy-button lazy-button--text" onClick={() => setQuery(undefined)}>Done</button>
         ) : (
           <div className="actions">
-            <button className="lazy-button lazy-button--icon" aria-label="Search" onClick={() => setQuery('')}>
+            <button className="lazy-button lazy-button--icon" aria-label="Search" onClick={() => { setReordering(false); setQuery('') }}>
               <Search aria-hidden="true" />
             </button>
-            <button className="lazy-button lazy-button--text" onClick={() => setArchived(!archived)}>
+            <button className="lazy-button lazy-button--text" onClick={() => { setReordering(false); setArchived(!archived) }}>
               {archived ? 'Inbox' : 'Archive'}
             </button>
           </div>
@@ -166,15 +214,22 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
       {error && <p role="alert" className="lazy-error">{error}</p>}
       {articles.length ? inbox ? (
         <div className="inbox">
-          {(priorities.length > 0 || drag) && (
-            <section aria-labelledby="up-next" className={priorities.length ? '' : 'first-drop'}
-              data-target={drag?.target?.before === null}>
-              <h2 className="list-heading" id="up-next"><Bookmark aria-hidden="true" /> Up next</h2>
-              {list(priorities)}
+          {priorities.length > 0 && (
+            <section aria-labelledby="up-next">
+              <div className="priority-heading">
+                <h2 className="list-heading" id="up-next"><Bookmark aria-hidden="true" /> Up next</h2>
+                {priorities.length > 1 && (
+                  <button className="lazy-button reorder" aria-pressed={reordering} onClick={() => setReordering(!reordering)}>
+                    {reordering ? <Check aria-hidden="true" size={16} /> : <ArrowUpDown aria-hidden="true" size={16} />}
+                    {reordering ? 'Done' : 'Reorder'}
+                  </button>
+                )}
+              </div>
+              {list(priorities, reordering && priorities.length > 1)}
             </section>
           )}
-          {(recent.length > 0 || drag) && (
-            <section aria-labelledby="recent" data-target={drag?.target?.action === 'unpin'}>
+          {recent.length > 0 && (
+            <section aria-labelledby="recent">
               <h2 className="list-heading" id="recent"><Clock3 aria-hidden="true" /> Recently saved</h2>
               {list(recent)}
             </section>
@@ -199,11 +254,25 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
         </section>
       )}
       {selected && (
-        <ArticleActions article={selected} deleting={selection?.deleting} priorities={priorities} canMove={inbox} refresh={refresh}
-          close={() => {
-            select(undefined)
-            document.getElementById('actions-' + selected.id)?.focus()
+        <ArticleActions key={selected.id} article={selected} deleting={selection?.deleting} repair={copies[selected.id]?.repair} refresh={refresh}
+          close={(focus = true) => {
+            select(current => current === selection ? undefined : current)
+            if (focus) requestAnimationFrame(() => {
+              if (document.querySelector('dialog[open]')) return
+              const target = document.getElementById('actions-' + selected.id) ??
+                document.querySelector<HTMLElement>('.undo:last-child button') ?? document.querySelector<HTMLElement>('.collection h1')
+              target?.focus({ preventScroll: true })
+            })
           }} />
+      )}
+      {!!undo?.length && (
+        <div className="notices">
+          {undo.map(item => (
+            <Notice key={item.token} item={item}
+              title={undo.length > 1 ? saved.find(article => deviceId(article) === item.id)?.title : undefined}
+              undo={() => change({ action: 'undo', token: item.token })} />
+          ))}
+        </div>
       )}
     </main>
   )

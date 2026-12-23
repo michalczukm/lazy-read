@@ -30,7 +30,7 @@ async function revisitAfter(ms) {
 async function remove(title) {
   await click('Actions for ' + title)
   await click('Delete')
-  await click('Delete permanently')
+  await click('Delete article')
   await browser('wait', '--fn', '!document.querySelector("dialog")')
 }
 
@@ -77,6 +77,7 @@ try {
   await browser('wait', '--fn', icon)
   assert.equal(requests, 2)
   await remove('Second story')
+  await browser('wait', '--fn', '!document.querySelector(".undo")')
   assert.equal(await cacheStatus(), null)
   console.log('Site icons recover after throttling and bad data, stay offline across lists and clear on last deletion.')
 } finally {

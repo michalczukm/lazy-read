@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict'
 import { browser, click, evaluate, save, seedLegacyNote, see } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
+import { diagram, html, page, publisher } from './publisher.mjs'
 
-const app = await serve()
+const requests = []
+const app = await serve(publisher(url => {
+  requests.push(url.pathname)
+  if (url.pathname === '/logo.png') return new Response(diagram, { headers: { 'content-type': 'image/png' } })
+  return html(page('Snowfall', '<p>The first snowfall of winter arrived early.</p>')
+    .replace('</head>', '<link rel="icon" href="/logo.png"></head>'))
+}))
 try {
-  await browser('open', app.url)
+  await browser('--args', '--host-resolver-rules=MAP publisher.test ~NOTFOUND', 'open', app.url)
   await browser('set', 'viewport', '320', '720')
   await browser('wait', 'main button')
   assert.match(await browser('snapshot', '-i'), /"Local"/)
@@ -21,10 +28,10 @@ try {
     document.querySelector(".lazy-header").getBoundingClientRect().bottom < 28`))
   await seedLegacyNote('Early snow\n\nRead <b>this</b> before winter.')
   await see('Available offline')
-  assert.match(await browser('get', 'text', 'main li'), /1 min read · Today/)
+  assert.match(await browser('get', 'text', 'main li'), /1 min\s+read\s+· Today/)
   assert.equal(await browser('get', 'count', '.site-icon[aria-hidden=true] svg'), '1')
   assert.equal(await browser('get', 'count', '[title="Available offline"] svg'), '1')
-  assert.equal(await browser('get', 'count', '[title="Estimated reading time"] svg'), '1')
+  assert.equal(await browser('get', 'count', '[title="Estimated reading time"]'), '1')
   await click('Early snow')
   await browser('wait', 'article h1')
   assert.doesNotMatch(await browser('get', 'text', 'nav'), /Original/)
@@ -44,9 +51,23 @@ try {
   assert.equal(await browser('get', 'count', 'main li'), '2')
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'))
   assert.ok(await evaluate('performance.getEntriesByType("resource").every(r => !r.name.includes("/api/"))'))
+  await click('Actions for publisher.test/winter')
+  await click('Delete')
+  await click('Delete article')
+  await browser('wait', '--fn', 'document.querySelectorAll("main li").length === 1')
+  await browser('set', 'offline', 'off')
+  await browser('wait', '--fn', '!document.body.innerText.includes("Offline ·")')
+  await evaluate("navigator.locks.request('lazy-read-prepare', () => true)")
+  assert.deepEqual(requests, [])
+  await click('Undo')
+  await see('Snowfall')
+  await browser('wait', '--fn', 'document.querySelector(".site-icon img")?.naturalWidth > 0')
+  assert.deepEqual(requests, ['/winter', '/logo.png'])
+  await browser('set', 'offline', 'on')
   await browser('reload')
   await see('Early snow')
-  await see('publisher.test/winter')
+  await see('Snowfall')
+  await browser('wait', '--fn', 'document.querySelector(".site-icon img")?.naturalWidth > 0')
   console.log('URL-only capture and offline access to earlier notes passed.')
 } finally {
   await browser('close')

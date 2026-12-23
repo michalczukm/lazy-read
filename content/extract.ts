@@ -1,11 +1,36 @@
 import Defuddle from "defuddle";
 import { parseHTML } from "linkedom";
 import type { Reading } from "../shared";
-import { collectImages, localImagePath } from "./images";
+import { collectImages, favicon, localImagePath } from "./images";
+import { publicUrl } from "../server/url";
 import { prepareFigures } from "./figures";
 import { sanitize } from "./markup";
 import { hasArticleText, maxLanguageLength, maxMetadataLength, maxReadingBytes, portableBytes, readingMinutes } from "./text";
 import type { FetchSource } from "./response";
+
+function declaredIcon(document: ReturnType<typeof parseHTML>["document"], url: string) {
+  for (const link of document.head.querySelectorAll('link[rel~="icon" i],link[rel="apple-touch-icon" i]')) {
+    const href = link.getAttribute("href");
+    if (!href || !URL.canParse(href, url)) continue;
+    const icon = publicUrl(new URL(href, url).href);
+    if (icon && icon.href !== new URL("/favicon.ico", url).href) return icon.href;
+  }
+}
+
+export async function discoverIcon(origin: string, fetchSource: FetchSource) {
+  const signal = AbortSignal.timeout(5_000);
+  const icon = await favicon(origin + "/favicon.ico", fetchSource, signal).catch(() => null);
+  if (icon) return icon;
+  // Old saves lack the article head. Only follow a blog index linked from the public homepage.
+  for (const path of ["/", "/blog/"]) {
+    const { bytes, url } = await fetchSource(origin + path, ["text/html"], 1_000_000, signal);
+    const { document } = parseHTML(new TextDecoder().decode(bytes));
+    const source = declaredIcon(document, url);
+    if (source) return favicon(source, fetchSource, signal);
+    if (!document.querySelector('a[href="/blog"],a[href="/blog/"]')) break;
+  }
+  return null;
+}
 
 function frameBlocked(headers: Headers) {
   const csp = headers.get("content-security-policy") || "";
@@ -29,6 +54,7 @@ export async function extract(source: string, fetchSource: FetchSource, save?: P
   const { url, headers, bytes } = await fetchSource(source, ["text/html", "application/xhtml+xml"], 2_000_000);
   const decoder = new TextDecoder(charset(headers, bytes), { fatal: true, ignoreBOM: false });
   const { document } = parseHTML(decoder.decode(bytes));
+  const iconUrl = declaredIcon(document, url);
   const content = document.querySelector("article,main") || document.body;
   const prompt = /(?:sign in|log in|subscribe|register) (?:now )?to (?:read|continue|keep reading|unlock|access)/i;
   if (prompt.test(content.textContent) || content.querySelector('input[type="password"]')) {
@@ -65,12 +91,12 @@ export async function extract(source: string, fetchSource: FetchSource, save?: P
   if (!hasArticleText(reading.html)) throw new Error("No article text");
   // Leave room for metadata and URLs within D1's 2,000,000-byte row limit.
   if (portableBytes(reading) > maxReadingBytes) throw new Error("Article too large");
-  return { title, minutes: readingMinutes(article.wordCount), reading, html, imageUrls, blocked };
+  return { title, minutes: readingMinutes(article.wordCount), reading, html, imageUrls, blocked, iconUrl };
 }
 
 export async function deviceCopy(source: string, fetchSource: FetchSource) {
   const images: Record<string, Blob> = {};
-  const { title, minutes, reading, html, imageUrls, blocked } = await extract(source, fetchSource, async (index, bytes, type) => {
+  const { title, minutes, reading, html, imageUrls, blocked, iconUrl } = await extract(source, fetchSource, async (index, bytes, type) => {
     const path = localImagePath(index);
     images[path] = new Blob([bytes], { type });
     return path;
@@ -82,5 +108,6 @@ export async function deviceCopy(source: string, fetchSource: FetchSource) {
     fingerprint = btoa(String.fromCharCode(...new Uint8Array(digest)));
   }
   const copy = { reading, images, missingImages: reading.images.length < imageUrls.length };
-  return { title, minutes, copy, fingerprint, blocked, template: imageUrls.length ? html : undefined };
+  const icon = iconUrl ? await favicon(iconUrl, fetchSource, AbortSignal.timeout(2500)).catch(() => null) : null;
+  return { title, minutes, copy, icon, fingerprint, blocked, template: imageUrls.length ? html : undefined };
 }
