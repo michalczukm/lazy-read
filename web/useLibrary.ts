@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Library } from '../shared'
 import { canSync, expired, finishSignOut, isLocal, locked, session } from './session'
 import { ApiError } from './api'
-import { forgetLibrary, savedLibrary, syncCopies, type Availability } from './offline'
+import { clearIcons, forgetLibrary, savedLibrary, syncCopies, type Availability } from './offline'
 import { forgetPositions } from './progress'
 import { prepareNext, syncCloud } from './library'
 import { shellReady } from './register'
@@ -34,6 +34,7 @@ export function useLibrary() {
       detachTheme()
       forgetPositions()
       await refresh()
+      await clearIcons().catch(() => setError('Signed out, but some site icons could not be cleared.'))
     } catch {
       setError('Could not clear this device. Try signing out again.')
     }

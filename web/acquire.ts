@@ -1,7 +1,7 @@
 import { deviceCopy } from '../content/extract'
 import { validImage } from '../content/images'
-import { readResponse, type FetchSource } from '../content/response'
-import { publicUrl } from '../server/url'
+import type { FetchSource } from '../content/response'
+import { direct } from './direct'
 
 const sourceLimit = 8_000_000
 
@@ -22,22 +22,9 @@ async function fitImage(bytes: Uint8Array<ArrayBuffer>, type: string) {
   }
 }
 
-const direct: FetchSource = async (source, types, maxBytes, signal = AbortSignal.timeout(10_000)) => {
-  const url = publicUrl(source)
-  if (!url || !navigator.onLine) throw new Error('Article unavailable')
-  const response = await fetch(url, {
-    mode: 'cors',
-    credentials: 'omit',
-    referrerPolicy: 'no-referrer',
-    redirect: 'error',
-    cache: 'no-store',
-    headers: { Accept: types.join(', ') },
-    signal,
-  })
+const articleSource: FetchSource = async (source, types, maxBytes, signal) => {
   const image = types[0].startsWith('image/')
-  const result = await readResponse(url, response, types, image ? sourceLimit : maxBytes)
-  if (response.status === 403 || (image && response.status === 204)) throw new TypeError('Download blocked')
-  if (!result) throw new Error('Article unavailable')
+  const result = await direct(source, types, image ? sourceLimit : maxBytes, signal)
   if (result.bytes.length > maxBytes) {
     const resized = await fitImage(result.bytes, result.type)
     result.bytes = new Uint8Array(await resized.arrayBuffer())
@@ -47,6 +34,6 @@ const direct: FetchSource = async (source, types, maxBytes, signal = AbortSignal
 }
 
 self.onmessage = async ({ data }) => {
-  const article = await deviceCopy(data, direct).catch(() => null)
+  const article = await deviceCopy(data, articleSource).catch(() => null)
   self.postMessage(article)
 }

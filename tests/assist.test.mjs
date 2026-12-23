@@ -6,6 +6,27 @@ import { diagram, html, illustration, page, publisher } from './publisher.mjs'
 
 const url = 'https://publisher.test/reading'
 
+test('icon assistance only requests the site favicon and rejects invalid or oversized images', async t => {
+  const requests = []
+  const limit = 128 * 1024
+  const padded = size => Buffer.concat([diagram.subarray(0, -12), Buffer.alloc(size - diagram.length), diagram.subarray(-12)])
+  const icons = [diagram, Buffer.from('<svg></svg>'), padded(limit), padded(limit + 1)]
+  const app = await setup(t, publisher(destination => {
+    requests.push(destination.href)
+    return new Response(icons.shift(), { headers: { 'content-type': 'image/x-icon' } })
+  }))
+  const icon = () => app.request('/api/assist?icon', jsonPost({ url: 'https://publisher.test' }))
+  assert.equal((await app.request('/api/assist?icon', jsonPost({ url }))).status, 400)
+  const response = await icon()
+  assert.equal(response.headers.get('content-type'), 'image/png')
+  assert.equal(response.headers.get('cache-control'), 'private, no-store')
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), diagram)
+  assert.equal((await icon()).status, 204)
+  assert.equal((await (await icon()).arrayBuffer()).byteLength, limit)
+  assert.equal((await icon()).status, 204)
+  assert.deepEqual(requests, Array(4).fill('https://publisher.test/favicon.ico'))
+})
+
 test('one-time assistance returns a private, illustrated Reader copy without a login or cloud save', async t => {
   const requests = []
   const app = await setup(t, publisher((url, request) => {

@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, CircleCheck, Clock3, Cloud, Download, FileText } from 'lucide-react'
 import type { Article } from '../shared'
 import { messageFor } from './api'
 import { articleName } from './ArticleActions'
 import { retry } from './library'
-import type { CopyStatus } from './offline'
+import { siteIcon, type CopyStatus } from './offline'
 
 const availabilityIcons = {
   complete: { label: 'Available offline', Icon: CircleCheck },
@@ -23,6 +23,38 @@ function age(timestamp: number) {
   return days <= 0 ? 'Today' : days === 1 ? '1 day ago' : days + ' days ago'
 }
 
+function SiteIcon({ origin, initial, offline }: { origin?: string, initial: string, offline: boolean }) {
+  const tile = useRef<HTMLSpanElement>(null)
+  const [src, setSrc] = useState<string>()
+  useEffect(() => {
+    if (!origin) return
+    let url: string | undefined
+    let closed = false
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return
+      observer.disconnect()
+      siteIcon(origin, offline).then(image => {
+        if (!image || closed) return
+        url = URL.createObjectURL(image)
+        setSrc(url)
+      }).catch(() => {})
+    })
+    observer.observe(tile.current!)
+    return () => {
+      closed = true
+      observer.disconnect()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [origin, offline])
+
+  return (
+    <span ref={tile} aria-hidden="true" className="site-icon">
+      {src ? <img src={src} alt="" draggable={false} onError={() => setSrc(undefined)} />
+        : origin ? initial.toUpperCase() : <FileText size={18} />}
+    </span>
+  )
+}
+
 type LinkProps = {
   offline: boolean
   availability?: CopyStatus
@@ -36,6 +68,9 @@ export function ArticleLink({ article, open, refresh, offline, availability }: L
   const [error, setError] = useState('')
   const name = articleName(article)
   const saved = age(article.createdAt)
+  const url = article.url ? new URL(article.url) : undefined
+  const source = url?.hostname.replace(/^www\./, '') || 'Pasted text'
+  const icon = <SiteIcon key={url?.origin} origin={url?.origin} initial={source[0]} offline={offline} />
 
   async function tryAgain() {
     setError('')
@@ -56,16 +91,20 @@ export function ArticleLink({ article, open, refresh, offline, availability }: L
     return (
       <button disabled={offline && status === 'online'} aria-describedby={article.id + '-details'}
         id={article.id} className="article-link" aria-label={name} onClick={() => open(article.id)}>
+        {icon}
         <strong>{name}</strong>
-        <span id={article.id + '-details'} className="lazy-note">
-          {article.url ? new URL(article.url).hostname : 'Pasted text'} ·{' '}
-          <span className="duration" title="Estimated reading time">
-            <Clock3 size={14} aria-hidden="true" /> {article.minutes} min read
-          </span> ·{' '}
-          <span className="age">{saved}</span>{' '}
-          <span className={'availability ' + status} title={label}>
-            <Icon aria-hidden="true" size={16} />
-            <span className="lazy-sr-only">{label}</span>
+        <span id={article.id + '-details'} className="lazy-note article-details">
+          <span>{source}</span>
+          <span>
+            <span className="duration" title="Estimated reading time">
+              <Clock3 size={14} aria-hidden="true" /> {article.minutes} min read
+            </span> ·{' '}
+            <span className="age">{saved}{' '}
+              <span className={'availability ' + status} title={label}>
+                <Icon aria-hidden="true" size={16} />
+                <span className="lazy-sr-only">{label}</span>
+              </span>
+            </span>
           </span>
         </span>
       </button>
@@ -75,6 +114,7 @@ export function ArticleLink({ article, open, refresh, offline, availability }: L
     <div className="unprepared">
       <a className="article-link" href={offline ? undefined : article.url} aria-disabled={offline}
         target="_blank" rel="noopener noreferrer">
+        {icon}
         <strong>{name}</strong>
         <span className="lazy-note">
           {article.status === 'preparing' ? offline ? 'Waiting for connection' : 'Preparing…' : 'Reader unavailable'}
