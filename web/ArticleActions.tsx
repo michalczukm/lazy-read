@@ -23,12 +23,15 @@ export function ArticleActions({ article, priorities, canMove, deleting, refresh
   const dialog = useRef<HTMLDialogElement>(null)
   const [confirming, setConfirming] = useState(!!deleting)
   const cancel = useRef<HTMLButtonElement>(null)
+  const [open, setOpen] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  // Moving a row remounts its action button, so restore focus after React commits the new list.
   useEffect(() => {
-    dialog.current!.showModal()
-  }, [])
+    if (open) dialog.current!.showModal()
+    else dialog.current?.close()
+  }, [open])
 
   useEffect(() => {
     if (confirming) cancel.current?.focus()
@@ -39,7 +42,7 @@ export function ArticleActions({ article, priorities, canMove, deleting, refresh
     try {
       await organize({ action, id: article.id, before, archived: article.archived, confirmed: confirming })
       await refresh()
-      dialog.current?.close()
+      setOpen(false)
     } catch (error) {
       setError(messageFor(error))
     } finally {
@@ -55,7 +58,7 @@ export function ArticleActions({ article, priorities, canMove, deleting, refresh
           <p role="alert" className="lazy-error">{error}</p>
           <button className="lazy-button" onClick={async () => {
             await refresh()
-            dialog.current?.close()
+            setOpen(false)
           }}>Refresh</button>
         </>
       ) : confirming ? (
@@ -103,7 +106,7 @@ export function ArticleActions({ article, priorities, canMove, deleting, refresh
         </>
       )}
       <button ref={cancel} className="lazy-button cancel" disabled={busy}
-        onClick={() => dialog.current?.close()}>Cancel</button>
+        onClick={() => setOpen(false)}>Cancel</button>
     </dialog>
   )
 }
