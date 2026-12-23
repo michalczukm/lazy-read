@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate, signIn, save } from './browser-helpers.mjs'
+import { browser, click, evaluate, signIn, save, see } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
-import { illustration, publisher } from './publisher.mjs'
+import { assist, illustration, publisher } from './publisher.mjs'
 
-const app = await serve(publisher(illustration))
+let recover = false
+const app = await serve(publisher(url => {
+  if (url.pathname === '/older') return illustration({ pathname: '/reading' })
+  if (recover && url.pathname === '/missing.png') return illustration({ pathname: '/valley.png' })
+  return illustration(url)
+}))
 try {
   await browser('open', app.url)
   await browser('set', 'viewport', '320', '720')
@@ -25,7 +30,28 @@ try {
   assert.ok(await evaluate('performance.getEntriesByType("resource").every(r => r.name.startsWith(location.origin))'))
   const article = await browser('get', 'text', 'article')
   assert.match(article, /Early summer.*The first day of summer.*Snow returns.*The last day of autumn.*By December/s)
-  console.log('Private illustrations browser journey passed.')
+  await click('Back')
+  const url = 'https://publisher.test/older'
+  const { id, path } = await app.seedLegacy(url, 'Older valley')
+  const { reading } = await assist(app, url)
+  reading.html = reading.html.replace(reading.images[0], path)
+  reading.images = [path]
+  await app.db.prepare('UPDATE articles SET reader = ? WHERE id = ?').bind(JSON.stringify(reading), id).run()
+  await browser('reload')
+  await see('Older valley')
+  await browser('wait', '--fn', `document.querySelector('[aria-label="Older valley"]')?.innerText.includes("Available offline")`)
+  recover = true
+  await click('Actions for Older valley')
+  await click('Download images')
+  await browser('wait', '--fn', '!document.querySelector("dialog")')
+  await browser('set', 'offline', 'on')
+  await browser('reload')
+  await see('Older valley')
+  await click('Older valley')
+  await browser('wait', '--fn', 'document.querySelectorAll("article img").length === 2')
+  await browser('wait', '--fn', '[...document.querySelectorAll("article img")].every(img => img.naturalWidth > 0)')
+  assert.deepEqual(await app.media(), [path.slice('/api/media/'.length)])
+  console.log('Private illustrations and recovery alongside an older Cloud image passed.')
 } finally {
   await browser('close')
   await app.close()

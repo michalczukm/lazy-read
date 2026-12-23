@@ -3,25 +3,54 @@ import { execFileSync } from 'node:child_process'
 import { hash, X509Certificate } from 'node:crypto'
 import { once } from 'node:events'
 import { createServer } from 'node:https'
+import { crc32, deflateSync } from 'node:zlib'
 import { browser, click, evaluate, save, see } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
-import { html, illustrated, illustration, page, publisher } from './publisher.mjs'
+import { diagram, html, illustrated, illustration, page, publisher } from './publisher.mjs'
 
 const pem = execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
   '-nodes', '-subj', '/CN=publisher.test', '-keyout', '-', '-out', '-'], { stdio: ['ignore', 'pipe', 'ignore'] })
 const key = new X509Certificate(pem).publicKey.export({ type: 'spki', format: 'der' })
 const gallery = illustrated.replaceAll('Seasons in the valley', 'Two seasons')
   .replace('/missing.png', '/blocked.png')
+function largePng(height) {
+  function chunk(name, data) {
+    const bytes = Buffer.alloc(data.length + 12)
+    bytes.writeUInt32BE(data.length)
+    bytes.write(name, 4)
+    data.copy(bytes, 8)
+    bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4)
+    return bytes
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(2400)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 2], 8)
+  const pixels = Buffer.alloc((1 + 2400 * 3) * height)
+  return Buffer.concat([diagram.subarray(0, 8), chunk('IHDR', header),
+    chunk('IDAT', deflateSync(pixels, { level: 0 })), chunk('IEND', Buffer.alloc(0))])
+}
+
 const pages = new Map([
+  ['/older', page('Saved earlier', '<p>The original article.</p><img src="/first.png" alt="First"><img src="/older.png" alt="Diagram">')],
+  ['/charts', page('Chart book', '<p>The illustrated history of software.</p><p><img src="/chart.png" alt="Timeline"></p><p><img src="/huge.png" alt="Oversize"></p>')],
   ['/gallery', gallery],
   ['/forbidden', gallery.replaceAll('Two seasons', 'Forbidden image').replace('/blocked.png', '/forbidden.png')],
   ['/long', page('Long gallery', '<p>' + 'x'.repeat(1_498_500) + '</p>' +
     '<img src="/valley.png" alt="Map"><img src="/blocked.png" alt="Bay">'.repeat(10))],
 ])
+let restored = false
 const direct = []
 const site = createServer({ key: pem, cert: pem }, async (request, response) => {
   direct.push({ path: request.url, headers: request.headers })
-  const fixture = pages.has(request.url) ? html(pages.get(request.url)) : illustration({ pathname: request.url })
+  let fixture
+  if (request.url === '/chart.png' || request.url === '/huge.png') {
+    fixture = new Response(largePng(request.url === '/chart.png' ? 960 : 1150), { headers: { 'content-type': 'image/png' } })
+  } else if (request.url === (restored ? '/older.png' : '/first.png')) {
+    fixture = illustration({ pathname: '/valley.png' })
+  } else {
+    fixture = pages.has(request.url) ? html(pages.get(request.url)) : illustration({ pathname: request.url })
+  }
   if (!['/denied', '/blocked.png'].includes(request.url)) response.setHeader('Access-Control-Allow-Origin', '*')
   response.writeHead(request.url === '/forbidden.png' ? 403 : fixture.status, Object.fromEntries(fixture.headers))
   response.end(Buffer.from(await fixture.arrayBuffer()))
@@ -139,6 +168,41 @@ try {
   await browser('wait', '--fn', 'document.querySelectorAll("article img").length === 2')
   await browser('wait', '--fn', '[...document.querySelectorAll("article img")].every(img => img.naturalWidth > 0)')
   await click('Back')
+  await save('https://publisher.test/older')
+  await see('Saved earlier')
+  await click('Actions for Saved earlier')
+  await click('Download images')
+  await see('No additional images')
+  await click('Cancel')
+  const original = pages.get('/older')
+  restored = true
+  pages.set('/older', original.replace('original', 'changed'))
+  await click('Actions for Saved earlier')
+  await click('Download images')
+  await see('page has changed')
+  await click('Cancel')
+  pages.set('/older', original)
+  await click('Actions for Saved earlier')
+  await click('Download images')
+  await browser('wait', '--fn', '!document.querySelector("dialog[open]")')
+  await save('https://publisher.test/charts')
+  await see('Chart book')
+  await browser('set', 'offline', 'on')
+  await browser('reload')
+  await see('Chart book')
+  await click('Saved earlier')
+  await browser('wait', '--fn', 'document.querySelectorAll("article img").length === 2')
+  await browser('wait', '--fn', '[...document.querySelectorAll("article img")].every(img => img.naturalWidth > 0)')
+  assert.match(await browser('get', 'text', 'article'), /The original article/)
+  await click('Back')
+  await click('Chart book')
+  await browser('wait', 'article .prose')
+  assert.equal(await browser('get', 'count', 'article img'), '1')
+  await browser('wait', '--fn', 'document.querySelector("article img").naturalWidth > 0')
+  assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("article img"), img => [img.naturalWidth, img.naturalHeight])'), [[1800, 720]])
+  await see('Oversize')
+  await click('Back')
+  await browser('set', 'offline', 'off')
   await save('https://publisher.test/forbidden')
   await see('Forbidden image')
   assert.ok(assisted.includes('/forbidden.png'))

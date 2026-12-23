@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate, saveText } from './browser-helpers.mjs'
+import { browser, click, evaluate, seedLegacyNote } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 
@@ -36,7 +36,7 @@ try {
   await browser('wait', '[aria-label=Local]')
   await click('Local')
   await browser('wait', 'input[type=url]')
-  await saveText('Device notes')
+  await seedLegacyNote('Device notes')
   await browser('wait', '[aria-label="Device notes"]')
   assert.deepEqual(await privateRequests(), [])
   await browser('tab', 'close')

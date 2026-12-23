@@ -16,7 +16,6 @@ for (const mode of ['Local', 'Cloud']) {
     await see('Your inbox is empty')
 
     const suspendRequests = () => evaluate(`(() => {
-      Object.defineProperty(navigator, 'clipboard', { value: { readText: () => 'https://publisher.test/Pasted' } })
       const send = window.fetch
       window.fetch = (...args) => {
         if (['/api/sync', '/api/assist'].includes(args[0])) {
@@ -42,9 +41,10 @@ for (const mode of ['Local', 'Cloud']) {
     await browser('set', 'offline', 'off')
     await evaluate('window.dispatchEvent(new Event("online"))')
     await browser('wait', '--fn', mode === 'Local' ? 'window["/api/assist"]' : 'window["/api/sync"]')
-    await click('Paste & Save')
+    await browser('find', 'label', 'Article URL', 'fill', 'https://publisher.test/Second')
+    await click('Save')
     await reopenOffline()
-    await see('publisher.test/Pasted')
+    await see('publisher.test/Second')
     await see('publisher.test/Typed')
     assert.equal(await browser('get', 'count', 'main li'), '2')
     const owner = await login(app)

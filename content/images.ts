@@ -48,8 +48,8 @@ const signatures: Record<string, (bytes: Uint8Array) => boolean> = {
     bytes.includes(0x2c, 13) && bytes.at(-1) === 0x3b,
 };
 
-function validImage(type: string, bytes: Uint8Array) {
-  return bytes.length >= 20 && bytes.length <= maxImageBytes && Object.hasOwn(signatures, type) && signatures[type](bytes);
+export function validImage(type: string, bytes: Uint8Array, limit = maxImageBytes) {
+  return bytes.length >= 20 && bytes.length <= limit && Object.hasOwn(signatures, type) && signatures[type](bytes);
 }
 
 export function imageBudget() {

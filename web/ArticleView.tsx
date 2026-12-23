@@ -37,7 +37,7 @@ export function ArticleView({ url, frameBlocked, offline }: { url: string, frame
             <span className="domain">{domain}</span>
             {!offline && (
               <a className="lazy-button lazy-button--text" href={url} target="_blank" rel="noopener noreferrer">
-                Open in browser <ArrowUpRight size={18} aria-hidden="true" />
+                <span>Open in browser</span> <ArrowUpRight size={18} aria-hidden="true" />
               </a>
             )}
           </header>

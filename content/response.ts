@@ -8,10 +8,21 @@ export async function readResponse(url: URL, response: Response, types: string[]
       Number(response.headers.get("content-length")) <= maxBytes) {
     const bytes = new Uint8Array(maxBytes);
     let length = 0;
-    for await (const chunk of response.body) {
-      if (length + chunk.byteLength > maxBytes) throw new Error("Page too large");
-      bytes.set(chunk, length);
-      length += chunk.byteLength;
+    // Safari before 27 lacks async iteration on response streams.
+    const reader = response.body.getReader();
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (length + value.byteLength > maxBytes) {
+          await reader.cancel();
+          throw new Error("Page too large");
+        }
+        bytes.set(value, length);
+        length += value.byteLength;
+      }
+    } finally {
+      reader.releaseLock();
     }
     return { url: url.href, headers: response.headers, bytes: bytes.subarray(0, length), type };
   }

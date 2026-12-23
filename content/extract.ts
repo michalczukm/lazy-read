@@ -79,5 +79,5 @@ export async function deviceCopy(source: string, fetchSource: FetchSource) {
     const digest = await crypto.subtle.digest("SHA-256", source);
     fingerprint = btoa(String.fromCharCode(...new Uint8Array(digest)));
   }
-  return { title, minutes, copy: { reading, images }, fingerprint, template: blocked ? html : undefined };
+  return { title, minutes, copy: { reading, images }, fingerprint, blocked, template: imageUrls.length ? html : undefined };
 }

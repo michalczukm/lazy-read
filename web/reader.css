@@ -1,12 +1,17 @@
 .reader {
   overflow-anchor: none;
-  margin-top: 0.5rem;
+  margin-top: 0;
 }
-.reader nav {
+.reader nav,
+.publisher header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+}
+.reader-tools {
   display: flex;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  margin-bottom: 1.75rem;
+  grid-column: 3;
+  justify-self: end;
 }
 .reader nav .lazy-button {
   padding-inline: 0;
@@ -61,6 +66,7 @@
   padding-top: 0;
 }
 .reader nav {
+  margin-bottom: 1.75rem;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -68,17 +74,18 @@
   padding-block: max(0.5rem, env(safe-area-inset-top)) 0.5rem;
   border-bottom: 1px solid var(--lazy-color-line);
   transition: transform var(--lazy-duration-state) ease-out;
-  align-items: center;
-}
-.reader nav > .view-switch {
-  margin-right: auto;
 }
 @media (max-width: 24rem) {
   .reader nav {
-    margin-inline: -0.5rem;
+    margin-inline: -1rem;
   }
   .reader nav .back span {
     display: none;
+  }
+}
+@media (max-width: 22rem) {
+  .reader nav {
+    margin-inline: -1.25rem;
   }
 }
 .reader nav.tucked:not(:has(:focus-visible)) {
@@ -114,5 +121,5 @@
   border-top: 1px solid var(--lazy-color-line);
 }
 .reader nav .back {
-  margin-right: auto;
+  justify-self: start;
 }

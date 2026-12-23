@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate, save, signIn, see } from './browser-helpers.mjs'
+import { browser, save, seedLegacyNote, signIn, see } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 import { illustration, publisher, waitForArticle } from './publisher.mjs'
@@ -11,12 +11,9 @@ try {
   await browser('open', app.url)
   await signIn(app.password)
   await browser('set', 'offline', 'on')
-  await evaluate(`Object.defineProperty(navigator, 'clipboard', { value: { readText: () => window.pasted } })`)
-  await evaluate(`window.pasted = 'https://publisher.test/' + 'ą'.repeat(1700)`)
-  await click('Paste & Save')
+  await save('https://publisher.test/' + 'ą'.repeat(1700))
   await see('Enter one public HTTPS article URL.')
-  await evaluate(`window.pasted = 'Quotations\\n' + '"'.repeat(260000); true`)
-  await click('Paste & Save')
+  await seedLegacyNote('Quotations\n' + '"'.repeat(260000))
   await see('Quotations')
   await save('https://publisher.test/reading')
   await see('publisher.test/reading')

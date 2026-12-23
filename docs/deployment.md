@@ -82,8 +82,8 @@ Use test data on a trusted HTTPS origin. On a physical iPhone, install from Safa
 
 ### Local
 
-- Start without signing in. Check **Paste & Save** with text and a public HTTPS link. Verify a blocked page can use `/api/assist` once without credentials and that turning off **Assisted import** prevents the request. Confirm no private API traffic.
-- Cold-launch in airplane mode. Open an illustrated Archive article, reorder Inbox, search and save a link. Reconnect and verify the link downloads. Check VoiceOver and **Original**.
+- Start without signing in. Paste a public HTTPS link into **Article URL** and tap **Save**. Verify a blocked page can use `/api/assist` once without credentials and that turning off **Assisted import** prevents the request. Confirm no private API traffic.
+- Cold-launch in airplane mode. Open an illustrated Archive article, reorder Inbox, search and save a link. Reconnect and verify the link downloads. Check VoiceOver, the centered **Reader** and **Original** switch, and image recovery using **… → Download images**.
 - Export a ZIP to Files, restore it into an empty Local library and check images, Up next and the saved paragraph offline. Confirm that cancelling a replacement preserves the existing library.
 
 ### Cloud

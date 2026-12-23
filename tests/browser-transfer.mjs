@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { browser, click, evaluate, save, saveText, see } from './browser-helpers.mjs'
+import { browser, click, evaluate, save, seedLegacyNote, see } from './browser-helpers.mjs'
 import { login } from './client.mjs'
 import { serve } from './harness.mjs'
 import { assertLinksOnly, html, illustrated, illustration, page, prepared, publisher } from './publisher.mjs'
@@ -37,7 +37,7 @@ try {
   await browser('wait', '[aria-label=Local]')
   await click('Local')
   await browser('wait', 'input[type=url]')
-  await saveText(['Early snow', 'Read <b>this</b> before winter.',
+  await seedLegacyNote(['Early snow', 'Read <b>this</b> before winter.',
     ...Array.from({ length: 60 }, (_, i) => 'Day ' + i + '. The valley is covered in snow.')].join('\n'))
   await see('Available offline')
   const id = await evaluate('document.querySelector("main li").dataset.id')
@@ -100,7 +100,7 @@ try {
   await click('Close settings')
   assert.equal(await evaluate('fetch("/api/library").then(r => r.status)'), 401)
   assert.deepEqual(await (await owner.get('/api/shortcut/key')).json(), { active: true })
-  await saveText('This device only')
+  await seedLegacyNote('This device only')
   await browser('set', 'offline', 'on')
   await browser('reload')
   await see('This device only')

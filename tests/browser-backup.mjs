@@ -4,7 +4,7 @@ import { unzipSync, zipSync } from 'fflate'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { browser, click, evaluate, save, signIn, saveText, see } from './browser-helpers.mjs'
+import { browser, click, evaluate, save, signIn, seedLegacyNote, see } from './browser-helpers.mjs'
 import { serve } from './harness.mjs'
 import { illustration, publisher } from './publisher.mjs'
 
@@ -36,7 +36,7 @@ try {
   await click('Archive article')
   await see('Your inbox is empty')
   const paragraphs = Array.from({ length: 60 }, (_, i) => 'Day ' + i + '. Sunny with a cool breeze.')
-  await saveText(['Journal', ...paragraphs].join('\n'))
+  await seedLegacyNote(['Journal', ...paragraphs].join('\n'))
   await click('Journal')
   await browser('wait', 'article .prose p')
   const day = 'document.querySelector("article .prose p:nth-child(23)").getBoundingClientRect().top'
@@ -51,11 +51,11 @@ try {
   await click('Add to Up next')
   await browser('wait', '--fn', '!document.querySelector("dialog")')
   await browser('wait', '#up-next')
-  await saveText('Autumn')
+  await seedLegacyNote('Autumn')
   await click('Actions for Autumn')
   await click('Add to Up next')
   await browser('wait', '--fn', '!document.querySelector("dialog")')
-  await saveText('Summer')
+  await seedLegacyNote('Summer')
   await click('Settings')
   await browser('download', '[aria-label="Export backup"]', cloud)
   await browser('set', 'offline', 'off')
@@ -65,7 +65,7 @@ try {
   await browser('wait', '--fn', '!!navigator.serviceWorker.controller')
   await click('Local')
   await browser('wait', 'input[type=url]')
-  await saveText('Winter')
+  await seedLegacyNote('Winter')
   await click('Settings')
   assert.match(await browser('get', 'text', 'dialog'), /unencrypted/i)
   await browser('download', '[aria-label="Export backup"]', backup)
@@ -73,7 +73,7 @@ try {
   await see('Replace local library')
   await browser('tab', 'new', app.url)
   await browser('wait', 'input[type=url]')
-  await saveText('Spring')
+  await seedLegacyNote('Spring')
   await browser('tab', 'close')
   await click('Replace local library')
   await see('library changed')

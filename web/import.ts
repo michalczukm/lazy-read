@@ -1,4 +1,5 @@
 import type { Reading } from '../shared'
+import type { Copy } from './offline'
 import type { deviceCopy } from '../content/extract'
 import { applyImages, localImagePath, maxImages, maxTotalBytes } from '../content/images'
 import { hasArticleText, maxReadingBytes, portableBytes } from '../content/text'
@@ -25,8 +26,8 @@ function onDevice(url: string) {
   })
 }
 
-async function assistedCopy(url: string): Promise<Prepared | null> {
-  const response = await fetch('/api/assist', {
+async function assistedCopy(url: string, recover: boolean): Promise<Prepared | null> {
+  const response = await fetch(recover ? '/api/assist?images' : '/api/assist', {
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
     redirect: 'error',
@@ -47,26 +48,35 @@ async function assistedCopy(url: string): Promise<Prepared | null> {
     if (!(blob instanceof Blob)) return null
     images[path] = blob
   }
-  return { title, minutes, copy: { reading, images }, fingerprint, template: undefined }
+  const template = data.get('template')
+  return { title, minutes, copy: { reading, images }, fingerprint, blocked: false,
+    template: typeof template === 'string' ? template : undefined }
 }
 
-function fillImages(local: Prepared, assisted: Prepared) {
-  if (!local.template || !local.fingerprint || local.fingerprint !== assisted.fingerprint) return
-  const reading = { ...local.copy.reading, html: local.template }
-  const images = { ...local.copy.images }
-  let size = Object.values(images).reduce((total, image) => total + image.size, 0)
-  const sources: string[] = []
-  for (let index = 0; index < maxImages; index++) {
-    const path = localImagePath(index)
-    const extra = assisted.copy.images[path]
-    if (!images[path] && extra && size + extra.size <= maxTotalBytes) {
-      images[path] = extra
-      size += extra.size
-    }
-    if (images[path]) sources[index] = path
-  }
+export function fillImages(copy: Copy, template: string, extra: Record<string, Blob>) {
+  const reading = { ...copy.reading, html: template }
+  const sources = Array.from({ length: maxImages }, (_, index) =>
+    reading.images.find(path => path.endsWith('/' + index)) ?? '')
+  // Rebuild the old markup first so a different edition can never replace saved text.
   applyImages(reading, sources)
-  if (hasArticleText(reading.html) && portableBytes(reading) <= maxReadingBytes) local.copy = { reading, images }
+  if (reading.html !== copy.reading.html) return null
+
+  const images = { ...copy.images }
+  let size = Object.values(images).reduce((total, image) => total + image.size, 0)
+  for (const [index, source] of sources.entries()) {
+    const path = source || localImagePath(index)
+    const image = extra[localImagePath(index)]
+    if (!images[path] && image && size + image.size <= maxTotalBytes) {
+      images[path] = image
+      size += image.size
+      sources[index] = path
+    }
+  }
+  if (Object.keys(images).length === Object.keys(copy.images).length) return copy
+  reading.html = template
+  applyImages(reading, sources)
+  if (!hasArticleText(reading.html) || portableBytes(reading) > maxReadingBytes) return copy
+  return { reading, images }
 }
 
 async function checkConnection() {
@@ -76,22 +86,24 @@ async function checkConnection() {
   })
 }
 
-export async function acquire(url: string, active: () => Promise<boolean>) {
+export async function acquire(url: string, active: () => Promise<boolean>, recover = false) {
   const started = session()
   const allowed = assistanceEnabled()
   const result = await onDevice(url).catch(() => null)
-  if (result && !result.template) return result
+  if (result && !result.blocked) return result
   if (!await active() || !navigator.onLine || session() !== started) return result
   if (!allowed || !assistanceEnabled()) {
     if (!result) await checkConnection()
     return result
   }
-  const assisted = await assistedCopy(url).catch(async error => {
+  const assisted = await assistedCopy(url, recover).catch(async error => {
     if (error instanceof ApiError) throw error
     if (!result && error instanceof TypeError && navigator.onLine) await checkConnection()
     return null
   })
   if (!result) return assisted
-  if (assisted) fillImages(result, assisted)
+  if (assisted && result.template && result.fingerprint && result.fingerprint === assisted.fingerprint) {
+    result.copy = fillImages(result.copy, result.template, assisted.copy.images) ?? result.copy
+  }
   return result
 }

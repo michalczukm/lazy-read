@@ -1,11 +1,23 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { readResponse } from '../content/response.ts'
 import { setup } from './harness.mjs'
 import { jsonPost, login } from './client.mjs'
 import { assertLinksOnly, assist, diagram, html, illustration, page, prepared, publisher } from './publisher.mjs'
 
 const url = 'https://publisher.test/reading'
+
+test('bounded image downloads work on Safari streams without an async iterator', async () => {
+  const response = () => {
+    const result = new Response(diagram, { headers: { 'content-type': 'image/png' } })
+    Object.defineProperty(result.body, Symbol.asyncIterator, { value: undefined })
+    return result
+  }
+  const image = await readResponse(new URL(url), response(), ['image/png'], diagram.length)
+  assert.deepEqual(Buffer.from(image.bytes), diagram)
+  await assert.rejects(readResponse(new URL(url), response(), ['image/png'], diagram.length - 1), /too large/)
+})
 
 test('Reader shows private illustrations in place and keeps captions and text for missing ones', async t => {
   const app = await setup(t, publisher(illustration))

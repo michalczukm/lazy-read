@@ -195,7 +195,7 @@ export function Queue({ articles: library, refresh, appearance, offline, copies,
         <section className="empty">
           <Landscape />
           <h2>Your {archived ? 'archive' : 'inbox'} is empty</h2>
-          <p>{archived ? 'Articles you archive will appear here.' : 'Paste a link or text to save your first article.'}</p>
+          <p>{archived ? 'Articles you archive will appear here.' : 'Paste a link to save your first article.'}</p>
         </section>
       )}
       {selected && (
