@@ -3,6 +3,7 @@ import { deviceCopy } from "../content/extract";
 import { maxMetadataLength } from "../content/text";
 import { fetchRemote } from "./remote";
 import { z } from "zod";
+import { themeChange, type ThemeChange } from "../shared";
 import { readBody } from "./body";
 import { importArticle } from "./import";
 import { listConnections, oauth, revokeConnection } from "./oauth";
@@ -15,6 +16,7 @@ import { organize } from "./organize";
 import { issueShortcutKey, revokeShortcutKey, shortcutActive, validShortcutKey } from "./shortcut";
 import { loginLimit, session, signIn, signOut } from "./session";
 
+const currentTheme = "SELECT active, preferredDark, version, opId FROM readingTheme WHERE version > 0";
 const identity = { opId: z.uuid(), id: z.uuid() };
 const operation = z.discriminatedUnion("action", [
   z.strictObject({
@@ -187,6 +189,22 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
   if (route === "POST /api/logout") {
     const cookie = await signOut(env.DB, owner.tokenHash);
     return Response.json({ ok: true }, { headers: { "Set-Cookie": cookie } });
+  }
+  if (route === "GET /api/theme") return Response.json(await env.DB.prepare(currentTheme).first());
+  if (route === "POST /api/theme") {
+    const body = await readJson(request);
+    if (body instanceof Response) return body;
+    const parsed = themeChange.safeParse(body);
+    if (!parsed.success) return error(400, "Invalid reading theme.");
+    const { active, preferredDark, version, opId } = parsed.data;
+    const [, current] = await env.DB.batch<ThemeChange>([
+      env.DB.prepare(`
+        UPDATE readingTheme SET active = ?, preferredDark = ?, version = version + 1, opId = ?
+        WHERE version = ? AND EXISTS (SELECT 1 FROM sessions WHERE tokenHash = ? AND expiresAt > ?)
+      `).bind(active, preferredDark, opId, version, owner.tokenHash, Date.now()),
+      env.DB.prepare(currentTheme),
+    ]);
+    return Response.json(current.results[0] ?? null);
   }
   if (route === "GET /api/library") {
     ctx.waitUntil(cleanupImages(env));

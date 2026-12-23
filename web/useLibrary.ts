@@ -6,6 +6,7 @@ import { forgetLibrary, savedLibrary, syncCopies, type Availability } from './of
 import { forgetPositions } from './progress'
 import { prepareNext, syncCloud } from './library'
 import { shellReady } from './register'
+import { detachTheme, syncTheme } from './theme'
 
 export function useLibrary() {
   const [library, setLibrary] = useState<Library | null>()
@@ -30,6 +31,7 @@ export function useLibrary() {
       }
       localStorage.setItem('session', 'logout')
       localStorage.removeItem('cloudUntil')
+      detachTheme()
       forgetPositions()
       await refresh()
     } catch {
@@ -64,6 +66,7 @@ export function useLibrary() {
 
   async function reconcile(active: () => boolean) {
     const syncing = () => active() && canSync()
+    void syncTheme()
     try {
       const current = await syncCloud(syncing)
       if (!syncing() || !current) return

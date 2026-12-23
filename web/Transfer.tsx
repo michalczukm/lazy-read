@@ -96,7 +96,7 @@ function Connect({ refresh }: Props) {
             })}
           </fieldset>
         ))}
-        <p>Cloud syncs links, reading progress and existing notes. Web articles and images stay on this device.</p>
+        <p>Cloud syncs links, reading progress, themes and existing notes. Web articles and images stay on this device.</p>
         <p>Your Up next order comes first.</p>
       </> : !signedIn.current && <>
         <p>Sign in to preview your Cloud library. Nothing uploads until you confirm.</p>

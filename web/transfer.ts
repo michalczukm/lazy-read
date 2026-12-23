@@ -8,6 +8,7 @@ import {
 import { deviceArticle, pending, syncCloud } from './library'
 import { forgetPositions, pendingProgress, remainingMinutes } from './progress'
 import { canSync, isLocal, session } from './session'
+import { detachTheme } from './theme'
 import { shellReady } from './register'
 
 type Priorities = { ids: string[], version: number }
@@ -217,6 +218,7 @@ export async function disconnect() {
       device.articles = articles
       device.expiresAt = 0
     }, 'local')
+    detachTheme()
     forgetPositions()
   })
 }

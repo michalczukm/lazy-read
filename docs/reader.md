@@ -29,6 +29,16 @@ Rows show source, estimated reading time and age. **Available offline** means th
 
 Scroll to hide the toolbar and tap to reveal it. Use **Aa** for text size and spacing. **Original** opens the live page online. Returning to Reader keeps your place. Archiving preserves progress.
 
+## Choose a reading theme
+
+Open **Settings → Theme** or tap **Aa** in Reader view. Choose Light, Dark, Gruvbox Dark, Nord, Solarized Dark or Dracula. The picker stays open so you can compare colors on the same paragraph. The theme applies throughout lazy-read. The publisher controls the **Original**.
+
+Tap the sun to switch to Light. Tap the moon to restore your preferred dark theme, initially Dark. Each dark theme you pick becomes your preferred dark theme. Choosing Light keeps it.
+
+The device saves each choice immediately, even offline. Text size and line spacing stay on this device. Cloud syncs both theme choices together. When you first connect or confirm a transfer, you get the Cloud choice if one exists. Otherwise, Cloud uses a theme you explicitly chose on this device. Previewing or cancelling a transfer leaves both choices alone.
+
+On reconnect, sign-in or **Settings → Sync now**, an offline choice uploads if Cloud hasn't changed. If another device updated the theme in the meantime, you get its choice. You can pick again after sync. Stopping sync keeps your current colors. Signing out discards pending theme changes without changing those colors.
+
 ## Back up and restore
 
 iOS can reclaim storage. Clearing site data, reinstalling or losing your phone can erase a Local library and unsynced changes.

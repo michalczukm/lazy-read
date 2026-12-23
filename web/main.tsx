@@ -1,5 +1,5 @@
 import '@lazy/theme'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useLayoutEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ArrowRight,
@@ -13,6 +13,7 @@ import {
   Sun,
 } from 'lucide-react'
 import { Assistance } from './Assistance'
+import { chooseTheme, useTheme } from './theme'
 import { useLibrary } from './useLibrary'
 import { chooseLocal, isLocal, locked, session, signIn } from './session'
 import { messageFor } from './api'
@@ -23,10 +24,10 @@ import './style.css'
 import './mode.css'
 
 function useAppearance() {
-  const [dark, setDark] = useState(
-    () => localStorage.getItem('appearance') === 'dark',
-  )
-  useEffect(() => {
+  const active = useTheme()
+  const dark = active !== 'light'
+  useLayoutEffect(() => {
+    document.documentElement.dataset.palette = active
     document.documentElement.dataset.lazyTheme = dark ? 'dark' : 'light'
     document
       .querySelector('meta[name=theme-color]')
@@ -34,17 +35,14 @@ function useAppearance() {
         'content',
         getComputedStyle(document.documentElement).backgroundColor,
       )
-  }, [dark])
+  }, [active, dark])
   const Icon = dark ? Sun : Moon
   return (
     <button
       className="lazy-button lazy-button--icon"
       aria-label="Dark mode"
       aria-pressed={dark}
-      onClick={() => {
-        localStorage.setItem('appearance', dark ? 'light' : 'dark')
-        setDark(!dark)
-      }}
+      onClick={() => chooseTheme('toggle')}
     >
       <Icon aria-hidden="true" />
     </button>

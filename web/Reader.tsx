@@ -8,6 +8,7 @@ import { articleName } from './ArticleActions'
 import { TextSetting } from './TextSettings'
 import { useReadingPosition } from './useReadingPosition'
 import { ArticleView } from './ArticleView'
+import { ThemePicker } from './ThemePicker'
 import './reader.css'
 
 type ReaderProps = {
@@ -82,6 +83,7 @@ export function Reader({ article, back, appearance, refresh, offline }: ReaderPr
         </div>
         {settings && (
           <section className="text-settings" aria-label="Text settings">
+            <ThemePicker />
             <TextSetting label="Text size" value={size} min={90} max={190} change={setSize} />
             <TextSetting label="Line spacing" value={spacing} min={120} max={220} change={setSpacing} />
           </section>
