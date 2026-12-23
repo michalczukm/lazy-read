@@ -51,6 +51,41 @@ test('Shortcut prepares title and time without downloading pictures or keeping a
   await assertLinksOnly(app)
 })
 
+test('concurrent Shortcut and browser saves prepare a device link once without moving it', async t => {
+  const waiting = Promise.withResolvers()
+  t.after(() => waiting.resolve())
+  const requests = []
+  const app = await setup(t, publisher(async source => {
+    requests.push(source.href)
+    await waiting.promise
+    return illustration(source)
+  }))
+  const owner = await login(app)
+  const key = await issue(owner)
+  const url = 'https://publisher.test/reading'
+  const id = crypto.randomUUID()
+  const save = { action: 'save', id, opId: crypto.randomUUID(), createdAt: 1, url }
+  const newer = { ...save, id: crypto.randomUUID(), opId: crypto.randomUUID(), createdAt: 2, url: url + '/new' }
+  for (const op of [save, newer, { action: 'move', id, opId: crypto.randomUUID() }]) {
+    assert.equal((await owner.post('/api/sync', op)).status, 200)
+  }
+  await owner.post('/api/articles/' + id + '/progress', { base: 0, paragraph: 2, remainingMinutes: 1 })
+  assert.equal((await share(app, key, url + '?utm_source=safari')).status, 200)
+  const pending = (await owner.library()).articles.find(a => a.id === id)
+  assert.equal(pending.status, 'preparing')
+  assert.equal((await owner.post('/api/articles', { url })).status, 200)
+  assert.equal((await owner.post('/api/articles/' + id + '/retry')).status, 409)
+  waiting.resolve()
+  const article = await prepared(owner, url)
+  assert.partialDeepStrictEqual(article, {
+    id, url, title: 'Seasons in the valley', status: 'ready', createdAt: 1, upNext: 0, minutes: 1,
+    progress: { paragraph: 2, version: 1 }, remainingMinutes: 1,
+  })
+  assert.deepEqual((await owner.library()).articles.map(a => a.id), [newer.id, id])
+  assert.deepEqual(requests, [url])
+  await assertLinksOnly(app)
+})
+
 test('sharing after sign-out gives the same acknowledgement for a new or repeated save until revoked', async t => {
   const app = await setup(t)
   const owner = await login(app)

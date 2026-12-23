@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setup } from './harness.mjs'
-import { prepared } from './publisher.mjs'
+import { html, prepared, publisher, technical } from './publisher.mjs'
 import { beforeRateLimitBurst, jsonPost, login } from './client.mjs'
 
 const month = 30 * 24 * 60 * 60 * 1000
@@ -108,7 +108,11 @@ test('pasted links appear newest first on both signed-in devices', async t => {
 })
 
 test('concurrent saves ignore trackers and fragments without moving or replacing the article', async t => {
-  const owner = await login(await setup(t))
+  const requests = []
+  const owner = await login(await setup(t, publisher(source => {
+    requests.push(source.searchParams.get('part'))
+    return html(technical)
+  })))
   const urls = [
     'https://example.com/article?part=1#heading',
     'https://example.com/article?utm_medium=email&part=1',
@@ -123,6 +127,7 @@ test('concurrent saves ignore trackers and fragments without moving or replacing
   assert.ok(urls.map(url => new URL(url).href).includes(articles[0].url))
 
   const original = await prepared(owner, articles[0].url)
+  assert.equal(original.status, 'ready')
   const next = 'https://example.com/article?part=2'
   assert.equal((await save(next)).status, 200)
   assert.equal((await save(urls[3] + '&utm_source=retry')).status, 200)
@@ -130,6 +135,7 @@ test('concurrent saves ignore trackers and fragments without moving or replacing
   assert.equal(after.articles.length, 2)
   assert.equal(after.articles[0].url, next)
   assert.deepEqual(after.articles[1], original)
+  assert.deepEqual(requests.filter(part => part === '1'), ['1'])
 })
 
 test('unsafe and ambiguous inputs leave the queue untouched', async t => {
