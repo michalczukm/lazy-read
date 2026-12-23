@@ -49,6 +49,7 @@ try {
   await click('Actions for Autumn')
   await click('Return to Recently saved')
   await order('recent', ['Spring', 'Winter', 'Autumn'])
+  await browser('wait', '--fn', 'document.activeElement.ariaLabel === "Actions for Autumn"')
   assert.equal(await browser('get', 'count', '#up-next'), '0')
   console.log('Offline drag and drop priorities passed.')
 } finally {
