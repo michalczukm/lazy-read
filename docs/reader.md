@@ -19,7 +19,9 @@ Each device downloads its own Reader text and images. A publisher may change or 
 
 In either mode, the device tries the publisher first. If a page or image is blocked, **Assisted import** sends the full article URL to the server for a one-time fetch. This helper stores no article data. Cloud still syncs the saved link and metadata. Assistance is on by default. Uncheck it at setup or in **Settings** to prevent those requests.
 
-For missing illustrations, open the article’s **…** menu while online and tap **Download images**. This checks the publisher again and adds images if the text still matches the saved copy. It preserves your progress and existing images. Some older Cloud transfers renumbered images. If their positions cannot be matched safely, the saved copy stays unchanged.
+Reader keeps a static preview and a **View on Flourish** link for supported public Flourish charts. Downloading a preview can contact Flourish. You can pinch to zoom in on small labels. Use the link online to explore the interactive chart. Some publishers, including EY, also supply descriptions that Reader keeps with the figures.
+
+Reader shows a note when an image download fails. For missing illustrations, open the article’s **…** menu while online and tap **Download images**. This checks the publisher again and can use Assisted import once for missing files. If the article still matches, the reader adds missing images and can replace empty “Open image description” controls in older copies with the actual descriptions. It preserves your progress and existing images. Some older Cloud transfers renumbered images. If their positions cannot be matched safely, the saved copy stays unchanged.
 
 ## Pick a read
 
@@ -49,7 +51,7 @@ iOS can reclaim storage. Clearing site data, reinstalling or losing your phone c
 
 The ZIP includes links, saved text, images, Up next order and progress. It excludes credentials. Unavailable or pending links need **Retry** after restore. Missing downloads for a ready article block export. In Cloud, try **Settings → Sync now**.
 
-Each ZIP can hold up to 256 MiB, 10,000 articles and 20,000 files including the manifest (up to 8 MiB), article files and images. Each Reader copy allows 1.5 MB of formatted text and metadata plus up to eight images (1.5 MB each, 6 MB combined). For direct downloads, the device can resize source images up to 8 MB to fit these limits. Assisted import accepts images up to 1.5 MB each. Large backups need free memory and storage.
+Each ZIP can hold up to 256 MiB, 10,000 articles and 20,000 files including the manifest (up to 8 MiB), article files and images. Reader gives charts and diagrams priority over photos when choosing downloads. Each Reader copy allows 1.5 MB of formatted text and metadata plus up to eight images (1.5 MB each, 6 MB combined). For direct downloads, the device can resize source images up to 8 MB to fit these limits. Assisted import accepts images up to 1.5 MB each. Large backups need free memory and storage.
 
 ## Move a Local library to Cloud
 

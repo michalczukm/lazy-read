@@ -32,7 +32,8 @@ export function sanitizeReading(reading: Reading, base: string) {
 }
 
 export function sanitize(body: MarkupNode, base: string, images?: string[]) {
-  const imageUrls: string[] = [];
+  const candidates = new Map<string, number>();
+  const figures = new Set<number>();
   function resolve(value: string | null) {
     return value && URL.canParse(value, base) ? publicUrl(new URL(value, base).href) : null;
   }
@@ -51,11 +52,15 @@ export function sanitize(body: MarkupNode, base: string, images?: string[]) {
       const src = resolve(raw);
       if (!src) return alt;
       src.hash = "";
-      let index = imageUrls.indexOf(src.href);
-      if (index < 0) {
-        if (imageUrls.length >= maxImages) return alt;
-        index = imageUrls.push(src.href) - 1;
+      const figure = /\b(chart|graph|diagram|figure|infographic|plot)\b/i.test(alt) ||
+        src.hostname === "public.flourish.studio";
+      let index = candidates.get(src.href);
+      if (index === undefined) {
+        if (candidates.size >= maxImages && (!figure || figures.size >= maxImages)) return alt;
+        index = candidates.size;
+        candidates.set(src.href, index);
       }
+      if (figure && figures.size < maxImages) figures.add(index);
       return `<span data-image="${index}">${alt}</span>`;
     }
     const children = Array.from(node.childNodes);
@@ -70,5 +75,19 @@ export function sanitize(body: MarkupNode, base: string, images?: string[]) {
     }
     return tags.has(tag) ? `<${tag}>${content}</${tag}>` : content;
   }
-  return { html: render(body), imageUrls };
+  let html = render(body);
+  const urls = [...candidates.keys()];
+  const ranked = [...figures];
+  for (let i = 0; i < urls.length && ranked.length < maxImages; i++) {
+    if (!figures.has(i)) ranked.push(i);
+  }
+  // Download charts first but keep local image paths in document order for repairs.
+  const slots = [...ranked].sort((a, b) => a - b);
+  if (urls.length > maxImages) {
+    html = html.replace(/<span data-image="(\d+)">([^<]*)<\/span>/g, (_, index, alt) => {
+      const slot = slots.indexOf(Number(index));
+      return slot < 0 ? alt : `<span data-image="${slot}">${alt}</span>`;
+    });
+  }
+  return { html, imageUrls: slots.map(i => urls[i]), order: ranked.map(i => slots.indexOf(i)) };
 }

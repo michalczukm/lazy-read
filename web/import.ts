@@ -5,7 +5,7 @@ import { applyImages, localImagePath, maxImages, maxTotalBytes } from '../conten
 import { hasArticleText, maxReadingBytes, portableBytes } from '../content/text'
 import { ApiError, session } from './api'
 
-type Prepared = Awaited<ReturnType<typeof deviceCopy>>
+type Prepared = Omit<Awaited<ReturnType<typeof deviceCopy>>, 'copy'> & { copy: Copy }
 
 export function assistanceEnabled() {
   return localStorage.getItem('assistedImport') !== 'off'
@@ -40,8 +40,9 @@ async function assistedCopy(url: string, recover: boolean): Promise<Prepared | n
   if (response.status === 429) throw new ApiError('More downloads will start in a minute.', 429)
   if (!response.ok) return null
   const data = await response.formData()
-  const { title, minutes, reading, fingerprint }: { title: string, minutes: number, reading: Reading, fingerprint?: string } =
-    JSON.parse(String(data.get('article')))
+  const { title, minutes, reading, missingImages = false, fingerprint }: {
+    title: string, minutes: number, reading: Reading, missingImages?: boolean, fingerprint?: string
+  } = JSON.parse(String(data.get('article')))
   const images: Record<string, Blob> = {}
   for (const path of reading.images) {
     const blob = data.get(path)
@@ -49,8 +50,28 @@ async function assistedCopy(url: string, recover: boolean): Promise<Prepared | n
     images[path] = blob
   }
   const template = data.get('template')
-  return { title, minutes, copy: { reading, images }, fingerprint, blocked: false,
+  return { title, minutes, copy: { reading, images, missingImages }, fingerprint, blocked: false,
     template: typeof template === 'string' ? template : undefined }
+}
+
+function upgradeDescriptions(copy: Copy, template: string) {
+  const labels = '<p> Open image description Close image description </p>'
+  if (!copy.reading.html.includes(labels)) return null
+
+  // Only the old empty controls may change. Removing previews restores the old image order.
+  const legacy = template.replace(/<p>(?:<span data-image="\d+">Chart<\/span> <a [^>]+>View on Flourish<\/a> )?<strong>Image description<\/strong> [^<]+<\/p>/g, labels)
+  if (legacy === template) return null
+  const indices = [...new Set(Array.from(legacy.matchAll(/<span data-image="(\d+)">/g), m => Number(m[1])))]
+  const sources: string[] = []
+  for (const path of copy.reading.images) {
+    const index = indices.find((_, i) => path === localImagePath(i))
+    if (index === undefined || !copy.images[path]) return null
+    sources[index] = path
+  }
+  const reading = { ...copy.reading, html: legacy }
+  applyImages(reading, sources)
+  const normalize = (html: string) => html.split(labels).map(part => part.trim()).join(labels)
+  return normalize(reading.html) === normalize(copy.reading.html) ? sources : null
 }
 
 export function fillImages(copy: Copy, template: string, extra: Record<string, Blob>) {
@@ -59,9 +80,18 @@ export function fillImages(copy: Copy, template: string, extra: Record<string, B
     reading.images.find(path => path.endsWith('/' + index)) ?? '')
   // Rebuild the old markup first so a different edition can never replace saved text.
   applyImages(reading, sources)
-  if (reading.html !== copy.reading.html) return null
-
-  const images = { ...copy.images }
+  const upgrading = reading.html !== copy.reading.html
+  const images: Record<string, Blob> = {}
+  if (upgrading) {
+    const previous = upgradeDescriptions(copy, template)
+    if (!previous) return null
+    for (const index of sources.keys()) {
+      sources[index] = previous[index] ? localImagePath(index) : ''
+      if (previous[index]) images[sources[index]] = copy.images[previous[index]]
+    }
+  } else {
+    Object.assign(images, copy.images)
+  }
   let size = Object.values(images).reduce((total, image) => total + image.size, 0)
   for (const [index, source] of sources.entries()) {
     const path = source || localImagePath(index)
@@ -72,11 +102,11 @@ export function fillImages(copy: Copy, template: string, extra: Record<string, B
       sources[index] = path
     }
   }
-  if (Object.keys(images).length === Object.keys(copy.images).length) return copy
+  if (!upgrading && Object.keys(images).length === Object.keys(copy.images).length) return copy
   reading.html = template
-  applyImages(reading, sources)
+  const missingImages = applyImages(reading, sources)
   if (!hasArticleText(reading.html) || portableBytes(reading) > maxReadingBytes) return copy
-  return { reading, images }
+  return { reading, images, missingImages }
 }
 
 async function checkConnection() {
@@ -90,7 +120,7 @@ export async function acquire(url: string, active: () => Promise<boolean>, recov
   const started = session()
   const allowed = assistanceEnabled()
   const result = await onDevice(url).catch(() => null)
-  if (result && !result.blocked) return result
+  if (result && !result.blocked && !(recover && result.copy.missingImages)) return result
   if (!await active() || !navigator.onLine || session() !== started) return result
   if (!allowed || !assistanceEnabled()) {
     if (!result) await checkConnection()

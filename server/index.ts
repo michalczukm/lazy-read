@@ -82,7 +82,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     if (!result) return error(422, "Could not prepare this article.");
     const { title, minutes, copy, fingerprint } = result;
     const data = new FormData();
-    data.set("article", JSON.stringify({ title, minutes, reading: copy.reading, fingerprint }));
+    data.set("article", JSON.stringify({ title, minutes, reading: copy.reading, missingImages: copy.missingImages, fingerprint }));
     if (searchParams.has("images") && result.template) data.set("template", result.template);
     for (const [path, image] of Object.entries(copy.images)) data.set(path, image, "image");
     return new Response(data);

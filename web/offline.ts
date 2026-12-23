@@ -6,7 +6,7 @@ import { deviceId, forgetPositions, localProgress, pendingProgress } from './pro
 import { api, ApiError, request } from './api'
 
 export type DeviceLibrary = Library & { revision?: number, outbox: (Change & { opId: string })[] }
-export type Copy = { reading: Reading, images: Record<string, Blob> }
+export type Copy = { reading: Reading, images: Record<string, Blob>, missingImages?: boolean }
 type StoredCopy = Copy & { contentVersion?: number }
 export type Snapshot = { articles: Article[], copies: Record<string, Copy> }
 export type DeviceSnapshot = Snapshot & { revision: number }
@@ -210,7 +210,7 @@ export async function syncCopies(
   return state
 }
 
-export async function openReading(article: Article, urls: string[]): Promise<Reading & { progress: Progress }> {
+export async function openReading(article: Article, urls: string[]): Promise<Reading & { progress: Progress, missingImages?: boolean }> {
   let copy = await savedCopy(article)
   if (!copy && article.linkOnly) {
     // Cloud may have reassigned the ID before the updated Inbox reaches the screen.
@@ -227,7 +227,7 @@ export async function openReading(article: Article, urls: string[]): Promise<Rea
     if (!canSync()) {
       for (const path of copy.reading.images) html = html.replaceAll(`src="${path}"`, '')
     }
-    return { ...copy.reading, html, progress: localProgress(article) }
+    return { ...copy.reading, html, progress: localProgress(article), missingImages: copy.missingImages }
   }
   if (!canSync() || article.linkOnly) throw new ApiError('This article isn’t available on this device.', 404)
   const reading = await api<Reading & { progress: Progress }>('articles/' + article.id)

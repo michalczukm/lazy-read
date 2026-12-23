@@ -2,6 +2,7 @@ import Defuddle from "defuddle";
 import { parseHTML } from "linkedom";
 import type { Reading } from "../shared";
 import { collectImages, localImagePath } from "./images";
+import { prepareFigures } from "./figures";
 import { sanitize } from "./markup";
 import { hasArticleText, maxLanguageLength, maxMetadataLength, maxReadingBytes, portableBytes, readingMinutes } from "./text";
 import type { FetchSource } from "./response";
@@ -33,6 +34,7 @@ export async function extract(source: string, fetchSource: FetchSource, save?: P
   if (prompt.test(content.textContent) || content.querySelector('input[type="password"]')) {
     throw new Error("Restricted article");
   }
+  prepareFigures(document);
   const article = new Defuddle(document, {
     url,
     useAsync: false,
@@ -47,7 +49,7 @@ export async function extract(source: string, fetchSource: FetchSource, save?: P
     const prefix = title.match(/^[^:]+:\s+/)?.[0];
     if (heading === title || (prefix && heading === prefix + title)) first.remove();
   }
-  const { html, imageUrls } = sanitize(clean.body, url);
+  const { html, imageUrls, order } = sanitize(clean.body, url);
   const title = article.title.slice(0, maxMetadataLength);
   const reading: Reading = {
     language: article.language.slice(0, maxLanguageLength),
@@ -59,7 +61,7 @@ export async function extract(source: string, fetchSource: FetchSource, save?: P
   if (!clean.body.querySelector("p,li,pre,blockquote") || !clean.body.textContent.trim()) {
     throw new Error("No article text");
   }
-  const blocked = save ? await collectImages(reading, imageUrls, fetchSource, save) : false;
+  const blocked = save ? await collectImages(reading, imageUrls, fetchSource, save, order) : false;
   if (!hasArticleText(reading.html)) throw new Error("No article text");
   // Leave room for metadata and URLs within D1's 2,000,000-byte row limit.
   if (portableBytes(reading) > maxReadingBytes) throw new Error("Article too large");
@@ -79,5 +81,6 @@ export async function deviceCopy(source: string, fetchSource: FetchSource) {
     const digest = await crypto.subtle.digest("SHA-256", source);
     fingerprint = btoa(String.fromCharCode(...new Uint8Array(digest)));
   }
-  return { title, minutes, copy: { reading, images }, fingerprint, blocked, template: imageUrls.length ? html : undefined };
+  const copy = { reading, images, missingImages: reading.images.length < imageUrls.length };
+  return { title, minutes, copy, fingerprint, blocked, template: imageUrls.length ? html : undefined };
 }

@@ -37,14 +37,16 @@ const pages = new Map([
   ['/gallery', gallery],
   ['/forbidden', gallery.replaceAll('Two seasons', 'Forbidden image').replace('/blocked.png', '/forbidden.png')],
   ['/long', page('Long gallery', '<p>' + 'x'.repeat(1_498_500) + '</p>' +
-    '<img src="/valley.png" alt="Map"><img src="/blocked.png" alt="Bay">'.repeat(10))],
+    '<img src="/valley.png" alt="Map"><img src="/empty.png" alt="Bay">'.repeat(10))],
 ])
 let restored = false
 const direct = []
 const site = createServer({ key: pem, cert: pem }, async (request, response) => {
   direct.push({ path: request.url, headers: request.headers })
   let fixture
-  if (request.url === '/chart.png' || request.url === '/huge.png') {
+  if (request.url === '/empty.png') {
+    fixture = new Response(null, { status: 204 })
+  } else if (request.url === '/chart.png' || request.url === '/huge.png') {
     fixture = new Response(largePng(request.url === '/chart.png' ? 960 : 1150), { headers: { 'content-type': 'image/png' } })
   } else if (request.url === (restored ? '/older.png' : '/first.png')) {
     fixture = illustration({ pathname: '/valley.png' })
@@ -62,7 +64,7 @@ const app = await serve(publisher(url => {
   assisted.push(url.pathname)
   if (url.pathname === '/denied') return html(page('The lighthouse', '<p>High towers near the water.</p>'))
   if (pages.has(url.pathname)) return html(pages.get(url.pathname))
-  if (['/blocked.png', '/forbidden.png'].includes(url.pathname)) return illustration({ pathname: '/valley.png' })
+  if (['/blocked.png', '/forbidden.png', '/empty.png'].includes(url.pathname)) return illustration({ pathname: '/valley.png' })
   return new Response(null, { status: 404 })
 }))
 try {
@@ -168,6 +170,9 @@ try {
   await browser('wait', '--fn', 'document.querySelectorAll("article img").length === 2')
   await browser('wait', '--fn', '[...document.querySelectorAll("article img")].every(img => img.naturalWidth > 0)')
   await click('Back')
+  await click('Settings')
+  await browser('click', 'dialog input[type=checkbox]')
+  await click('Close settings')
   await save('https://publisher.test/older')
   await see('Saved earlier')
   await click('Actions for Saved earlier')
@@ -201,8 +206,13 @@ try {
   await browser('wait', '--fn', 'document.querySelector("article img").naturalWidth > 0')
   assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("article img"), img => [img.naturalWidth, img.naturalHeight])'), [[1800, 720]])
   await see('Oversize')
+  await see('Some images are missing.')
   await click('Back')
   await browser('set', 'offline', 'off')
+  assert.ok(!assisted.includes('/older'))
+  await click('Settings')
+  await browser('click', 'dialog input[type=checkbox]')
+  await click('Close settings')
   await save('https://publisher.test/forbidden')
   await see('Forbidden image')
   assert.ok(assisted.includes('/forbidden.png'))
@@ -211,6 +221,7 @@ try {
   await click('Back')
   await save('https://publisher.test/long')
   await see('Long gallery')
+  assert.equal(assisted.filter(path => path === '/empty.png').length, 1)
   await click('Settings')
   await click('Export backup')
   await browser('wait', '--fn', '/Links without text|Could not export/.test(document.body.innerText)')
