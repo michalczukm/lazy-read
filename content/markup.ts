@@ -1,5 +1,6 @@
 import { parseHTML } from "linkedom";
 import { publicUrl } from "../server/url";
+import type { Diagram } from "./diagrams";
 import type { Reading } from "../shared";
 import { imagePathPattern, maxImages } from "./images";
 import { escapeText, hasArticleText } from "./text";
@@ -18,7 +19,7 @@ const tags = new Set([
   "sub", "sup", "s", "del", "mark", "caption", "tbody", "thead", "tr", "td", "th",
 ]);
 const skip = new Set([
-  "script", "style", "svg", "math", "iframe", "object", "form", "nav", "aside", "template",
+  "script", "style", "math", "iframe", "object", "form", "nav", "aside", "template",
 ]);
 
 function escapeAttribute(text: string) {
@@ -31,17 +32,33 @@ export function sanitizeReading(reading: Reading, base: string) {
   return hasArticleText(reading.html) && reading.images.every(path => reading.html.includes(`<img src="${path}"`));
 }
 
-export function sanitize(body: MarkupNode, base: string, images?: string[]) {
-  const candidates = new Map<string, number>();
+export function sanitize(body: MarkupNode, base: string, images?: string[], diagrams?: Map<string, Diagram>) {
+  const candidates = new Map<string | Diagram, number>();
   const figures = new Set<number>();
   function resolve(value: string | null) {
     return value && URL.canParse(value, base) ? publicUrl(new URL(value, base).href) : null;
   }
 
+  function image(source: string | Diagram, alt: string, figure: boolean) {
+    let index = candidates.get(source);
+    if (index === undefined) {
+      if (candidates.size >= maxImages && (!figure || figures.size >= maxImages)) return alt;
+      index = candidates.size;
+      candidates.set(source, index);
+    }
+    if (figure && figures.size < maxImages) figures.add(index);
+    return `<span data-image="${index}"${typeof source === "string" ? "" : " data-diagram"}>${alt}</span>`;
+  }
+
   function render(node: MarkupNode): string {
     if (node.nodeType === 3) return escapeText(node.textContent || "");
     const tag = node.localName;
-    if (node.nodeType !== 1 || !tag || !node.getAttribute || skip.has(tag)) return "";
+    if (node.nodeType !== 1 || !tag || !node.getAttribute) return "";
+    if (tag === "svg") {
+      const diagram = diagrams?.get(node.getAttribute("id") || "");
+      return diagram ? image(diagram, escapeAttribute(diagram.label), true) : "";
+    }
+    if (skip.has(tag)) return "";
     if (tag === "br" || tag === "hr") return `<${tag}>`;
     if (tag === "img") {
       const alt = escapeAttribute(node.getAttribute("alt") || "");
@@ -54,14 +71,7 @@ export function sanitize(body: MarkupNode, base: string, images?: string[]) {
       src.hash = "";
       const figure = /\b(chart|graph|diagram|figure|infographic|plot)\b/i.test(alt) ||
         src.hostname === "public.flourish.studio";
-      let index = candidates.get(src.href);
-      if (index === undefined) {
-        if (candidates.size >= maxImages && (!figure || figures.size >= maxImages)) return alt;
-        index = candidates.size;
-        candidates.set(src.href, index);
-      }
-      if (figure && figures.size < maxImages) figures.add(index);
-      return `<span data-image="${index}">${alt}</span>`;
+      return image(src.href, alt, figure);
     }
     const children = Array.from(node.childNodes);
     const content = children.map(render).join("");
@@ -76,18 +86,18 @@ export function sanitize(body: MarkupNode, base: string, images?: string[]) {
     return tags.has(tag) ? `<${tag}>${content}</${tag}>` : content;
   }
   let html = render(body);
-  const urls = [...candidates.keys()];
+  const sources = [...candidates.keys()];
   const ranked = [...figures];
-  for (let i = 0; i < urls.length && ranked.length < maxImages; i++) {
+  for (let i = 0; i < sources.length && ranked.length < maxImages; i++) {
     if (!figures.has(i)) ranked.push(i);
   }
   // Download charts first but keep local image paths in document order for repairs.
   const slots = [...ranked].sort((a, b) => a - b);
-  if (urls.length > maxImages) {
-    html = html.replace(/<span data-image="(\d+)">([^<]*)<\/span>/g, (_, index, alt) => {
+  if (sources.length > maxImages) {
+    html = html.replace(/<span data-image="(\d+)"( data-diagram)?>([^<]*)<\/span>/g, (_, index, marker, alt) => {
       const slot = slots.indexOf(Number(index));
-      return slot < 0 ? alt : `<span data-image="${slot}">${alt}</span>`;
+      return slot < 0 ? alt : `<span data-image="${slot}"${marker ?? ""}>${alt}</span>`;
     });
   }
-  return { html, imageUrls: slots.map(i => urls[i]), order: ranked.map(i => slots.indexOf(i)) };
+  return { html, sources: slots.map(i => sources[i]), order: ranked.map(i => slots.indexOf(i)) };
 }

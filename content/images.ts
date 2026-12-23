@@ -1,3 +1,4 @@
+import type { Diagram } from "./diagrams";
 import type { Reading } from "../shared";
 import type { FetchSource } from "./response";
 
@@ -75,7 +76,7 @@ export function imageBudget() {
 }
 
 export async function collectImages(
-  reading: Reading, urls: string[], fetchSource: FetchSource,
+  reading: Reading, candidates: (string | Diagram)[], fetchSource: FetchSource,
   save: (index: number, bytes: Uint8Array<ArrayBuffer>, type: string) => Promise<string>, order: number[],
 ) {
   const sources: string[] = [];
@@ -86,8 +87,10 @@ export async function collectImages(
   async function download() {
     for (const index of pending) {
       if (deadline.aborted || !remaining) break;
+      const url = candidates[index];
+      if (typeof url !== "string") continue;
       try {
-        const { bytes, type } = await fetchSource(urls[index], Object.keys(signatures), Math.min(maxImageBytes, remaining), deadline);
+        const { bytes, type } = await fetchSource(url, Object.keys(signatures), Math.min(maxImageBytes, remaining), deadline);
         if (bytes.length > remaining || !validImage(type, bytes)) continue;
         remaining -= bytes.length;
         sources[index] = await save(index, bytes, type);
@@ -105,10 +108,11 @@ export function applyImages(reading: Reading, sources: string[]) {
   reading.images = sources.filter(Boolean);
   let missing = false;
   reading.html = reading.html.replaceAll("<strong data-description>", "<strong>");
-  reading.html = reading.html.replace(/<span data-image="(\d+)">([^<]*)<\/span>/g, (_, index, alt) => {
+  reading.html = reading.html.replace(/<span data-image="(\d+)"( data-diagram)?>([^<]*)<\/span>/g, (_, index, diagram, alt) => {
     if (sources[index]) return `<img src="${sources[index]}" alt="${alt}">`;
     missing = true;
-    return alt;
+    // A copy saved before diagram support has no text where the drawing belongs.
+    return diagram ? "" : alt;
   });
   return missing;
 }

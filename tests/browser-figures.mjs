@@ -34,7 +34,7 @@ try {
     const send = window.fetch
     window.assistedUrls = []
     window.fetch = (...args) => {
-      if (String(args[0]).startsWith('/api/assist')) window.assistedUrls.push(JSON.parse(args[1].body).url)
+      if (args[0] === '/api/assist' || args[0] === '/api/assist?images') window.assistedUrls.push(JSON.parse(args[1].body).url)
       return send(...args)
     }
   })()`)

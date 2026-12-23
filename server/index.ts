@@ -90,7 +90,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     const { title, minutes, copy, fingerprint } = result;
     const data = new FormData();
     data.set("article", JSON.stringify({ title, minutes, reading: copy.reading, missingImages: copy.missingImages, fingerprint }));
-    if (searchParams.has("images") && result.template) data.set("template", result.template);
+    if (result.charts.length) data.set("charts", JSON.stringify(result.charts));
+    if ((searchParams.has("images") || result.charts.length) && result.template) data.set("template", result.template);
     for (const [path, image] of Object.entries(copy.images)) data.set(path, image, "image");
     return new Response(data);
   }

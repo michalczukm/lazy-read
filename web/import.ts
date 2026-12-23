@@ -1,7 +1,7 @@
 import type { Reading } from '../shared'
 import type { Copy } from './offline'
 import type { deviceCopy } from '../content/extract'
-import { applyImages, localImagePath, maxImages, maxTotalBytes } from '../content/images'
+import { applyImages, localImagePath, maxImages, maxImageBytes, maxTotalBytes } from '../content/images'
 import { hasArticleText, maxReadingBytes, portableBytes } from '../content/text'
 import { ApiError, session } from './api'
 
@@ -78,7 +78,8 @@ async function assistedCopy(url: string, recover: boolean): Promise<Prepared | n
     images[path] = blob
   }
   const template = data.get('template')
-  return { title, minutes, copy: { reading, images, missingImages }, fingerprint, blocked: false,
+  const charts: Prepared['charts'] = JSON.parse(String(data.get('charts') ?? '[]'))
+  return { title, minutes, charts, copy: { reading, images, missingImages }, fingerprint, blocked: false,
     template: typeof template === 'string' ? template : undefined }
 }
 
@@ -141,6 +142,32 @@ export function fillImages(copy: Copy, template: string, extra: Record<string, B
   return { reading, images, missingImages }
 }
 
+async function renderCharts(article: Prepared) {
+  if (!article.charts.length || !article.template) return
+  const images: Record<string, Blob> = {}
+  for (const { index, svg } of article.charts) {
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))
+    try {
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight)
+      const context = canvas.getContext('2d')
+      if (!context) continue
+      context.fillStyle = '#faf9f5'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      context.drawImage(image, 0, 0)
+      const png = await canvas.convertToBlob()
+      if (png.size <= maxImageBytes) images[localImagePath(index)] = png
+    } catch {
+      // Keep the article and its other figures if this browser cannot decode a diagram.
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+  article.copy = fillImages(article.copy, article.template, images) ?? article.copy
+}
+
 async function checkConnection() {
   // A cold offline launch can report online until the network changes.
   await fetch('/', {
@@ -153,6 +180,7 @@ export async function acquire(url: string, allowAssistance: (direct: Prepared | 
   const allowed = assistanceEnabled()
   const result = await onDevice<Prepared>(url,
     () => new Worker(new URL('./acquire.ts', import.meta.url), { type: 'module' })).catch(() => null)
+  if (result) await renderCharts(result)
   if (result && !result.blocked && !(recover && result.copy.missingImages)) return result
   if (!await allowAssistance(result) || !navigator.onLine || session() !== started) return result
   if (!allowed || !assistanceEnabled()) {
@@ -164,7 +192,10 @@ export async function acquire(url: string, allowAssistance: (direct: Prepared | 
     if (!result && error instanceof TypeError && navigator.onLine) await checkConnection()
     return null
   })
-  if (!result) return assisted
+  if (!result) {
+    if (assisted) await renderCharts(assisted)
+    return assisted
+  }
   if (assisted && result.template && result.fingerprint && result.fingerprint === assisted.fingerprint) {
     result.copy = fillImages(result.copy, result.template, assisted.copy.images) ?? result.copy
   }

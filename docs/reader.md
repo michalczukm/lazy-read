@@ -21,6 +21,8 @@ In either mode, the device tries the publisher first. If a page or image is bloc
 
 Reader keeps a static preview and a **View on Flourish** link for supported public Flourish charts. Downloading a preview can contact Flourish. You can pinch to zoom in on small labels. Use the link online to explore the interactive chart. Some publishers, including EY, also supply descriptions that Reader keeps with the figures.
 
+Reader also saves supported inline SVG charts as PNG images on your device. When a labeled figure includes a phone layout, Reader prefers the narrower chart. Scripts, linked resources and interactive controls are excluded. For unsupported drawings, use **Original**.
+
 Reader shows a note when an image download fails. For missing illustrations, open the article’s **…** menu while online and tap **Download images**. This checks the publisher again and can use Assisted import once for missing files. If the article still matches, the reader adds missing images and can replace empty “Open image description” controls in older copies with the actual descriptions. It preserves your progress and existing images. Some older Cloud transfers renumbered images. If their positions cannot be matched safely, the saved copy stays unchanged.
 
 ## Pick a read
