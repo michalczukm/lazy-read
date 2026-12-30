@@ -67,7 +67,7 @@ export function Backup({ refresh }: { refresh: () => Promise<void> }) {
     setBusy(true)
     setError('')
     try {
-      await replaceLibrary(incoming, 0, device => {
+      await replaceLibrary(incoming, undefined, device => {
         if (!isLocal() || !matchesSnapshot(device, current)) throw new DOMException('Library changed', 'AbortError')
       })
       await refresh()

@@ -19,14 +19,15 @@ async function respondOnce(path, response) {
 
 try {
   await browser('open', app.url)
-  await signIn(app.password)
+  await signIn()
   await respondOnce('/api/shortcut/key', 'new Promise(resolve => { window.finishOldRequest = resolve })')
   await click('Settings')
   await see('Checking key')
   await click('Close settings')
   await click('Sign out')
-  await signIn(app.password)
+  await browser('wait', '.sign-in form')
   await evaluate("window.finishOldRequest(Response.json({ error: 'Expired' }, { status: 401 }))")
+  await signIn()
   assert.match(await browser('get', 'text', 'main'), /Inbox/)
 
   await respondOnce('/api/media/', "new Response('truncated', { headers: { 'Content-Type': 'image/png' } })")

@@ -48,7 +48,7 @@ try {
       return send(...args)
     }
   })()`)
-  await signIn(app.password)
+  await signIn()
   await browser('wait', '--fn', 'window.attempts >= 1')
   assert.equal(await cacheStatus(), 204)
   assert.equal(await evaluate('window.attempts'), 1)

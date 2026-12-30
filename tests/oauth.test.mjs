@@ -78,7 +78,27 @@ test("a confidential registered client must authenticate at the token endpoint",
   assert.ok((await response.json()).access_token);
 });
 
-test("the owner sees the exact access and can decline without sharing a password", async t => {
+test("a signed-out reader returns from AuthKit to the validated consent request", async t => {
+  const app = await setup(t, withChatGPT());
+  const path = authorization("test", { state: "keep & preserve", returnTo: "https://other.test" });
+  const start = await app.request(path, { redirect: "manual" });
+  assert.equal(start.status, 302);
+  const authkit = new URL(start.headers.get("location"));
+  assert.equal(authkit.origin, "https://api.workos.com");
+  assert.ok(!authkit.href.includes("chatgpt.com"));
+  const state = authkit.searchParams.get("state");
+  const callback = await app.request("/api/callback?" + new URLSearchParams({ state, code: "bob" }), {
+    headers: { cookie: start.headers.get("set-cookie").split(";")[0] }, redirect: "manual",
+  });
+  assert.equal(callback.status, 302);
+  assert.equal(new URL(callback.headers.get("location"), resource).href, "https://reader.test" + path);
+  const cookie = callback.headers.getSetCookie().find(value => value.startsWith("__Host-session=")).split(";")[0];
+  const screen = await app.request(path, { headers: { cookie } });
+  assert.equal(screen.status, 200);
+  assert.match(await screen.text(), /bob@example.com/);
+});
+
+test("the reader sees the exact access and can decline", async t => {
   const app = await setup(t, withChatGPT());
   const { headers, html, decide } = await consent(app);
   assert.match(headers.get("cache-control"), /no-store/);
@@ -96,7 +116,7 @@ test("the owner sees the exact access and can decline without sharing a password
   assert.ok(!url.searchParams.has("code"));
 });
 
-test("the owner can approve a short-lived access token with PKCE and renew it", async t => {
+test("the reader can approve a short-lived access token with PKCE and renew it", async t => {
   const app = await setup(t, withChatGPT());
   const tokens = await authorize(app);
   assert.ok(tokens.refresh_token);
@@ -112,7 +132,7 @@ test("the owner can approve a short-lived access token with PKCE and renew it", 
   assert.ok(updated.refresh_token && updated.refresh_token !== tokens.refresh_token);
 });
 
-test("the owner can cancel approval before ChatGPT exchanges the code", async t => {
+test("the reader can cancel approval before ChatGPT exchanges the code", async t => {
   const app = await setup(t, withChatGPT());
   const owner = await login(app);
   const code = await approve(app);
@@ -142,7 +162,7 @@ test("unused approvals and access without offline permission expire after ten mi
   assert.deepEqual(await connections(owner), []);
 });
 
-test("only the owner's browser can disconnect ChatGPT independently of the Shortcut", async t => {
+test("only the reader's browser can disconnect ChatGPT independently of the Shortcut", async t => {
   const app = await setup(t, withChatGPT());
   const owner = await login(app);
   assert.deepEqual(await connections(owner), []);
@@ -166,7 +186,7 @@ test("only the owner's browser can disconnect ChatGPT independently of the Short
   assert.equal((await refreshed.json()).error, "invalid_grant");
 });
 
-test("the owner can see and disconnect ChatGPT even when KV cleanup fails", async t => {
+test("the reader can see and disconnect ChatGPT even when KV cleanup fails", async t => {
   const app = await setup(t, withChatGPT());
   const owner = await login(app);
   const tokens = await authorize(app);
@@ -186,10 +206,10 @@ test("replacing one client rejects its previous grant and a stale disconnect can
   const app = await setup(t, withChatGPT());
   const owner = await login(app);
   const desktop = await register(app);
-  const first = await authorize(app, desktop);
+  const first = await authorize(app, desktop, { reader: owner });
   const [previous] = await connections(owner);
-  const chat = await authorize(app);
-  const replacement = await authorize(app, desktop);
+  const chat = await authorize(app, {}, { reader: owner });
+  const replacement = await authorize(app, desktop, { reader: owner });
   assert.equal((await owner.post("/api/mcp/revoke", { id: previous.id })).status, 200);
   const active = await connections(owner);
   assert.equal(active.length, 2);
@@ -254,7 +274,7 @@ test("oversized opaque client IDs fail as unknown clients, including Basic crede
   assert.match(basic.headers.get("www-authenticate"), /^Basic/);
 });
 
-test("browser clients can read malformed registration and token errors without opening the owner API", async t => {
+test("browser clients can read malformed registration and token errors without opening the library API", async t => {
   const app = await setup(t);
   const headers = { origin: "https://client.test" };
   for (const path of ["/oauth/register", "/oauth/token"]) {
@@ -265,13 +285,16 @@ test("browser clients can read malformed registration and token errors without o
     assert.ok(!response.headers.has("access-control-allow-credentials"));
   }
   const owner = await login(app);
-  const response = await app.request("/api/mcp/connections", { headers: { ...headers, cookie: owner.cookie } });
+  const response = await app.request("/api/mcp/connections", {
+    headers: { ...headers, cookie: owner.cookie, "X-Reader": owner.readerId },
+  });
   assert.equal(response.status, 200);
   assert.ok(!response.headers.has("access-control-allow-origin"));
 });
 
 test("registration and client discovery are bounded and rate limited per endpoint", async t => {
   const app = await setup(t, withChatGPT());
+  const owner = await login(app);
   const metadata = { redirect_uris: [redirect] };
   const large = await app.request("/oauth/register", jsonPost({ ...metadata, client_name: "a".repeat(17000) }));
   assert.equal(large.status, 413);
@@ -285,7 +308,7 @@ test("registration and client discovery are bounded and rate limited per endpoin
       method: "POST", headers: { origin },
       body: new URLSearchParams({ client_id: clientId, grant_type: "authorization_code", code: "bad", resource }),
     })],
-    [null, () => app.request(authorization("test"), { headers: { origin } })],
+    [null, () => app.request(authorization("test"), { headers: { origin, cookie: owner.cookie } })],
   ];
   for (const [allowedOrigin, attempt] of attempts) {
     await beforeRateLimitBurst();
@@ -329,37 +352,86 @@ test("an authorization code is single-use, bound to its verifier and resource", 
   assert.equal((await exchange(app, code)).status, 400);
 });
 
-test("owner approval is explicit, browser-bound and single-use", async t => {
+test("approval is explicit, browser-bound and single-use", async t => {
   const app = await setup(t, withChatGPT());
   const owner = await login(app);
-  const { decide } = await consent(app);
-  const allow = { decision: "approve", password: app.password };
+  const { decide } = await consent(app, {}, owner);
+  const allow = { decision: "approve" };
   assert.equal((await decide(allow, { origin: "https://other.test" })).status, 403);
   assert.equal((await decide(allow, { cookie: owner.cookie })).status, 400);
-  assert.equal((await decide({ password: app.password })).status, 400);
+  assert.equal((await decide({})).status, 400);
   assert.equal((await decide({ ...allow, handle: "unknown" })).status, 400);
   assert.equal((await decide({ ...allow, extra: "x".repeat(17000) })).status, 413);
   assert.equal((await exchange(app, { code: "x".repeat(17000) })).status, 413);
-  const wrong = await decide({ decision: "approve", password: "wrong" });
-  assert.equal(wrong.status, 401);
-  assert.ok(!wrong.headers.has("location"));
-  const retry = await wrong.text();
-  assert.ok(retry.includes('name="handle"'));
-  assert.ok(!retry.includes("wrong"));
+  assert.equal((await decide(allow)).status, 302);
   assert.equal((await decide(allow)).status, 400);
-  assert.deepEqual(await connections(owner), []);
 });
 
-test("the password limit is shared by sign-in and consent", async t => {
+test("approval requires the same active session that saw the consent page", async t => {
   const app = await setup(t, withChatGPT());
-  const { decide } = await consent(app);
-  await beforeRateLimitBurst();
-  for (let i = 0; i < 5; i++) {
-    assert.equal((await app.request("/api/login", jsonPost({ password: "wrong" }))).status, 401);
+  const alice = await login(app);
+  const bob = await login(app, "bob");
+  for (const cookie of ["", bob.cookie]) {
+    const { decide, binding } = await consent(app, {}, alice);
+    const rejected = await decide({ decision: "approve", readerId: alice.readerId }, { cookie: binding + "; " + cookie });
+    assert.equal(rejected.status, 403);
+    assert.ok(!rejected.headers.has("location"));
+    assert.equal((await decide({ decision: "approve" })).status, 400);
   }
-  const blocked = await decide({ decision: "approve", password: app.password });
+  assert.deepEqual(await connections(alice), []);
+  assert.deepEqual(await connections(bob), []);
+});
+
+test("even another session for the same reader cannot approve a pending request", async t => {
+  const app = await setup(t, withChatGPT());
+  const { decide, binding } = await consent(app);
+  const reader = await login(app);
+  const response = await decide({ decision: "approve" }, { cookie: reader.cookie + "; " + binding });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await connections(reader), []);
+});
+
+test("sign-in and consent approval share a rate limit", async t => {
+  const app = await setup(t, withChatGPT());
+  await beforeRateLimitBurst();
+  const { decide } = await consent(app);
+  for (let i = 0; i < 4; i++) {
+    assert.equal((await app.request("/api/login", { redirect: "manual" })).status, 302);
+  }
+  const blocked = await decide({ decision: "approve" });
   assert.equal(blocked.status, 429);
   assert.ok(!blocked.headers.has("location"));
+});
+
+test("signing out keeps MCP renewal available for only the original 30 days", async t => {
+  const app = await setup(t, withChatGPT());
+  const reader = await login(app);
+  const tokens = await authorize(app, {}, { reader });
+  assert.equal((await reader.post("/api/logout")).status, 200);
+  assert.equal((await reader.get("/api/session")).status, 401);
+  const renew = refresh_token => exchange(app, { grant_type: "refresh_token", refresh_token });
+  const day = 86_400_000;
+  await app.advance(29 * day);
+  const refreshed = await renew(tokens.refresh_token);
+  assert.equal(refreshed.status, 200);
+  const { refresh_token } = await refreshed.json();
+  await app.advance(30 * day + 1_000);
+  assert.equal((await renew(refresh_token)).status, 400);
+});
+
+test("suspension blocks MCP access, refresh and outstanding codes", async t => {
+  const app = await setup(t, withChatGPT());
+  const reader = await login(app);
+  const tokens = await authorize(app, {}, { reader });
+  const pending = await approve(app, await register(app), { reader });
+  await app.db.prepare("UPDATE readers SET suspended = 1 WHERE readerId = ?").bind(reader.readerId).run();
+  const headers = { authorization: `Bearer ${tokens.access_token}` };
+  assert.equal((await app.request("/mcp", { headers })).status, 401);
+  for (const fields of [pending, { grant_type: "refresh_token", refresh_token: tokens.refresh_token }]) {
+    const response = await exchange(app, fields);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, "invalid_grant");
+  }
 });
 
 test("ChatGPT can authenticate the code exchange with a signed client assertion", async t => {
@@ -390,7 +462,7 @@ test("ChatGPT can authenticate the code exchange with a signed client assertion"
   assert.equal((await response.json()).scope, "queue:read articles:save offline_access priorities:write");
 });
 
-test("requesting priority access during authorization or refresh cannot grant it without owner consent", async t => {
+test("requesting priority access during authorization or refresh cannot grant it without reader consent", async t => {
   const app = await setup(t, withChatGPT());
   const scope = "queue:read articles:save offline_access priorities:write";
   const basic = await authorize(app, { scope });

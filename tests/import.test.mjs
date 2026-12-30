@@ -103,7 +103,7 @@ test('illustrated pasted notes remain private and sanitized', async t => {
   assert.equal(image.headers.get('content-type'), 'image/png')
   assert.deepEqual(Buffer.from(await image.arrayBuffer()), diagram)
   await upload(owner, body)
-  assert.deepEqual(await app.media(), [path.slice('/api/media/'.length)])
+  assert.deepEqual(await app.media(), [owner.readerId + '/' + path.slice('/api/media/'.length)])
   assert.deepEqual(requests, [])
 })
 
@@ -142,7 +142,7 @@ test('replacing a reviewed pasted note preserves its canonical ID and revokes ol
   const updated = await (await owner.get(path)).json()
   assert.match(updated.html, /New text/)
   assert.equal((await owner.get(updated.images[0])).status, 200)
-  assert.deepEqual(await app.media(), [updated.images[0].slice('/api/media/'.length)])
+  assert.deepEqual(await app.media(), [owner.readerId + '/' + updated.images[0].slice('/api/media/'.length)])
   const stale = await owner.post(path + '/progress', { base: read.progress.version, paragraph: 7 })
   assert.equal((await stale.json()).paragraph, 0)
 })
@@ -328,7 +328,7 @@ test('concurrent replacements publish one reviewed revision and leave only its i
   assert.equal(stored.progress.version, replace.progress.version + 1)
   const reading = await (await owner.get('/api/articles/' + stored.id)).json()
   assert.equal(reading.html, winner.reading.html.replace('/local-media/2', reading.images[0]))
-  assert.deepEqual(await app.media(), [reading.images[0].slice('/api/media/'.length)])
+  assert.deepEqual(await app.media(), [owner.readerId + '/' + reading.images[0].slice('/api/media/'.length)])
 })
 
 test('failed storage does not acknowledge the transfer or leave staged media behind', async t => {
@@ -379,4 +379,39 @@ test('merging positions on identical text keeps another device’s offline advan
     assert.equal((await owner.post('/api/import', stale)).status, 409)
   }
   assert.deepEqual((await owner.library()).articles, [current])
+})
+
+test('two readers can import the same IDs without sharing notes, images, progress or Up next', async t => {
+  const app = await setup(t)
+  const alice = await login(app)
+  const bob = await login(app, 'bob')
+  const note = illustrated()
+  const { id } = note.article
+  const path = '/api/articles/' + id
+  await upload(alice, note)
+  const [merge] = (await alice.library()).articles
+  const original = await (await alice.get(path)).json()
+  const progress = { base: 3, paragraph: 2 }
+  assert.equal((await bob.get(path)).status, 404)
+  assert.equal((await bob.get(original.images[0])).status, 404)
+  assert.equal((await bob.post(path + '/progress', progress)).status, 404)
+  assert.equal((await bob.post('/api/organize', { action: 'archive', id })).status, 409)
+  assert.equal((await bob.post('/api/priorities', { ids: [id], version: 0 })).status, 409)
+  const edit = { opId: crypto.randomUUID(), merge, paragraph: 2, archived: true }
+  assert.equal((await bob.post('/api/import', edit)).status, 409)
+  assert.deepEqual((await alice.library()).articles, [merge])
+
+  note.reading.html += '<p>Bob only</p>'
+  await upload(bob, note)
+  const copy = await (await bob.get(path)).json()
+  assert.match(copy.html, /Bob only/)
+  assert.equal((await bob.post(path + '/progress', progress)).status, 200)
+  assert.equal((await bob.post('/api/priorities', { ids: [id], version: 0 })).status, 200)
+  assert.deepEqual(await (await alice.get(path)).json(), original)
+  assert.deepEqual((await alice.library()).articles, [merge])
+  const remove = { action: 'delete', id, confirmed: true, archived: false }
+  assert.equal((await alice.post('/api/organize', remove)).status, 200)
+  assert.equal((await alice.get(original.images[0])).status, 404)
+  assert.equal((await bob.get(copy.images[0])).status, 200)
+  assert.partialDeepStrictEqual((await bob.library()).articles[0], { id, upNext: 0, progress: { paragraph: 2 } })
 })

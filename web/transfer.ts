@@ -1,6 +1,6 @@
 import type { Article, Library } from '../shared'
 import { normalizedUrl } from '../server/url'
-import { api, ApiError } from './api'
+import { api, ApiError, previewAccount } from './api'
 import {
   download, matchesSnapshot, replaceLibrary, savedLibrary, snapshot, syncCopies, updateLibrary,
   type Copy, type Snapshot,
@@ -77,6 +77,8 @@ export function excerpt(copy?: Copy, other?: Copy) {
 }
 
 export async function preview() {
+  const account = previewAccount()
+  check(account)
   const local = await snapshot()
   const cloud = await api<Library>('library')
   const priorities = await api<Priorities>('priorities')
@@ -94,7 +96,7 @@ export async function preview() {
     items.push({ device, remote, copy, other, conflict, changed, deleted, id, opId: crypto.randomUUID() })
   }
   const matches = items.filter(item => item.remote).length
-  return { local, cloud, priorities, items, matches, additions: items.length - matches }
+  return { account, local, cloud, priorities, items, matches, additions: items.length - matches }
 }
 
 export type Preview = Awaited<ReturnType<typeof preview>>
@@ -133,6 +135,7 @@ function resolve(item: Preview['items'][number], choices: Choices) {
 
 export async function transfer(plan: Preview, choices: Choices, active: () => boolean) {
   const { local, cloud, priorities } = plan
+  check(plan.account === previewAccount())
   const items = plan.items.filter(item => !item.deleted || choices[item.device.id] !== 'cloud')
     .map(item => resolve(item, choices))
   const latest = await api<Library>('library')
@@ -186,7 +189,7 @@ export async function transfer(plan: Preview, choices: Choices, active: () => bo
   }
   check(!expected.size && ids.every((id, i) => articles.some(a => a.id === id && a.upNext === i)))
   check(JSON.stringify((await api<Library>('library')).articles) === JSON.stringify(articles))
-  await replaceLibrary(merged, expiresAt, device => {
+  await replaceLibrary(merged, { ...plan.account, expiresAt }, device => {
     check(active() && !device.outbox.length && matchesSnapshot(device, local))
   })
 }

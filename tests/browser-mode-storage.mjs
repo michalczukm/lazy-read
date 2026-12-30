@@ -20,8 +20,7 @@ async function failWrite(key) {
 async function preview() {
   await click('Settings')
   await click('Enable cloud sync')
-  await browser('find', 'label', 'Password', 'fill', app.password)
-  await click('Preview transfer')
+  await click('Sign in to preview')
   await see('Transfer and sync')
 }
 

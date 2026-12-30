@@ -5,6 +5,12 @@ import { canSync, isLocal, session } from './session'
 
 const initial: DeviceTheme = { active: 'light', preferredDark: 'dark', version: 0 }
 let unsaved: DeviceTheme | undefined
+const fallback = sessionStorage.getItem('deviceTheme')
+if (fallback) {
+  sessionStorage.removeItem('deviceTheme')
+  const theme = deviceTheme.safeParse(JSON.parse(fallback))
+  if (theme.success && !localStorage.getItem('readingTheme')) save(theme.data)
+}
 const legacy = localStorage.getItem('appearance')
 if (localStorage.getItem('readingTheme') === null && (legacy === 'dark' || legacy === 'light')) {
   save({ ...initial, active: legacy, opId: crypto.randomUUID() })
@@ -41,6 +47,10 @@ export function detachTheme() {
   const { active, preferredDark, version, opId } = stored()
   if (!version && !opId) return
   save({ active, preferredDark, version: 0, opId: isLocal() ? crypto.randomUUID() : undefined })
+  // Hosted sign-in reloads the page even when local storage is full.
+  if (unsaved && !isLocal()) {
+    try { sessionStorage.setItem('deviceTheme', JSON.stringify({ active, preferredDark, version: 0 })) } catch {}
+  }
 }
 
 function subscribe(update: () => void) {

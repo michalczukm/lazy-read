@@ -19,7 +19,7 @@ const app = await serve(publisher(link => {
 try {
   const owner = await login(app)
   await browser('--args', '--host-resolver-rules=MAP publisher.test ~NOTFOUND', 'open', app.url)
-  await signIn(app.password)
+  await signIn()
   await see('Your inbox is empty')
   await evaluate(`(() => {
     document.addEventListener('visibilitychange', event => event.stopImmediatePropagation(), true)
@@ -82,7 +82,7 @@ try {
   await browser('wait', '[aria-label=Local]')
   await browser('click', 'input[type=checkbox]')
   const before = requests.length
-  await signIn(app.password)
+  await signIn()
   await see('Reader unavailable')
   assert.equal(requests.length, before)
   assert.equal(await browser('get', 'count', 'a[href="' + url + '"]'), '1')

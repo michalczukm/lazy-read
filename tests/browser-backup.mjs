@@ -21,7 +21,7 @@ const cloud = join(folder, 'cloud.zip')
 try {
   await browser('open', source.url)
   await browser('set', 'viewport', '320', '720')
-  await signIn(source.password)
+  await signIn()
   await browser('wait', '--fn', '!!navigator.serviceWorker.controller')
   await save('https://publisher.test/reading')
   await see('Available offline')

@@ -68,3 +68,20 @@ test('deletion requires confirmation in the same collection and invalidates the 
   assert.notEqual(articles[0].id, first.id)
   assert.equal(articles[0].url, first.url)
 })
+
+test('neighbor swaps ignore other libraries even when article IDs and positions overlap', async t => {
+  const app = await setup(t)
+  const alice = await login(app)
+  const bob = await login(app, 'bob')
+  const ids = Array.from({ length: 3 }, () => crypto.randomUUID())
+  const save = (reader, n) => reader.post('/api/sync', {
+    action: 'save', id: ids[n], url: 'https://example.org/' + n, createdAt: 100 + n, opId: crypto.randomUUID(),
+  })
+  for (const n of [0, 2]) await save(alice, n)
+  for (const n of [0, 1, 2]) await save(bob, n)
+  const swap = neighbor => alice.post('/api/organize', { action: 'up', id: ids[0], neighbor })
+  assert.equal((await swap(ids[1])).status, 409)
+  assert.equal((await swap(ids[2])).status, 200)
+  assert.deepEqual((await alice.library()).articles.map(a => a.id), [ids[0], ids[2]])
+  assert.deepEqual((await bob.library()).articles.map(a => a.id), [ids[2], ids[1], ids[0]])
+})

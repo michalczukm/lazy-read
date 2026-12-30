@@ -25,7 +25,7 @@ try {
   await owner.post('/api/articles/' + id + '/progress', { base: 0, paragraph: 25 })
   await browser('open', app.url)
   await browser('set', 'viewport', '390', '844')
-  await signIn(app.password)
+  await signIn()
   await resumeAt(25)
 
   await browser('tab', 'new', app.url)
@@ -45,8 +45,7 @@ try {
   await see('Available offline')
   await click('Settings')
   await click('Enable cloud sync')
-  await browser('find', 'label', 'Password', 'fill', app.password)
-  await click('Preview transfer')
+  await click('Sign in to preview')
   await see('Transfer and sync')
   await click('Transfer and sync')
   await see('Cloud library')

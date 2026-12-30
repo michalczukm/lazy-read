@@ -9,6 +9,12 @@ On iPhone, add the site to your Home Screen and start from that icon. Safari and
 
 Both modes save changes on this device first. Read downloaded articles, save links, search and organize offline. Open the app online to finish downloads and sync Cloud changes.
 
+## Sign in to Cloud
+
+Choose **Cloud → Sign in**. Use Google or email and password on the WorkOS page. During the pilot, open your invitation first. Use the same verified email on each device. Check the email in Settings before connecting your tools. Use the password recovery link on the sign-in page if needed.
+
+Each account starts empty. If you used the shared password, export a [backup](#back-up-and-restore) and keep it private. Old Cloud installations can choose **Keep local copy** to keep the articles on that device. To start from a ZIP, restore it in an empty Local installation, then enable Cloud below. Replace the old Shortcut key and reconnect MCP clients once.
+
 ## Save articles
 
 Choose **Share → Copy** in Safari or another app. In the installed reader, paste the public HTTPS link into **Article URL** and tap **Save**. You can still read, sync and back up plain-text notes saved in earlier versions.
@@ -61,7 +67,7 @@ Each ZIP can hold up to 256 MiB, 10,000 articles and 20,000 files including the 
 
 ## Move a Local library to Cloud
 
-1. While online, choose **Settings → Enable cloud sync**, enter the owner password and tap **Preview transfer**. Check additions and matches. You can **Cancel** before anything uploads.
+1. While online, choose **Settings → Enable cloud sync**, tap **Sign in to preview** and sign in. Check the destination email, additions and matches. You can **Cancel** before anything uploads.
 2. Choose **This device** or **Cloud** if pasted notes differ or only one entry is archived. For matching web links this device keeps its own download, even if you choose the Cloud location. For Cloud deletions, choose **Keep as new** or **Remove from this device too**.
 3. Tap **Transfer and sync** to merge the whole library. Your Up next order comes first, then remaining Cloud priorities. For matching web links and identical notes, you resume at the farther paragraph. For different notes, you keep the position in the version you chose. After the transfer, Cloud saves your place even when you scroll back.
 
@@ -69,7 +75,7 @@ If interrupted, the device stays Local. Cloud may already contain some uploads. 
 
 ## Leave Cloud
 
-Use Cloud only on a trusted device. After 30 days, sync pauses while reading and editing continue. Tap **Sign in again** to resume.
+Use Cloud only on a trusted device. After at most 90 days, or sooner if the session becomes inactive or access is suspended, sync pauses while reading and editing continue. Tap **Sign in again** with the same account to resume. To change readers, sign out first. Anyone who can unlock this device may be able to read downloaded articles.
 
 - **Settings → Stop syncing on this device → Keep local copy** syncs and checks downloads before switching to Local. Stay online. If downloads are incomplete, check your connection and free space, then try again.
 - **Sign out** clears the library and downloads from this device. Sync pending edits first and back up any web copies you want to keep.

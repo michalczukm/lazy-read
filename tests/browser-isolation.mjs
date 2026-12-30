@@ -19,14 +19,12 @@ try {
       return json.call(this)
     }
   })()`)
-  await browser('find', 'label', 'Password', 'fill', app.password)
-  await browser('press', 'Enter')
+  await click('Sign in')
   await browser('wait', '--fn', '!!window.finishLogin')
 
   await browser('tab', 'new', '--label', 'stale', app.url)
   await browser('wait', '[aria-label=Cloud]')
   await click('Cloud')
-  await browser('find', 'label', 'Password', 'fill', app.password)
   await evaluate(`window.addEventListener('storage', () => {
     document.querySelector('form').requestSubmit()
     window.submitted = true
@@ -60,8 +58,7 @@ try {
 
   await click('Settings')
   await click('Enable cloud sync')
-  await browser('find', 'label', 'Password', 'fill', app.password)
-  await click('Preview transfer')
+  await click('Sign in to preview')
   await browser('wait', '--fn', 'document.body.innerText.includes("Transfer and sync")')
   await click('Transfer and sync')
   await browser('wait', '--fn', 'document.body.innerText.includes("Cloud library")')
@@ -82,7 +79,7 @@ try {
   assert.equal(await evaluate('window.signedOut'), true)
   assert.doesNotMatch(await browser('get', 'text', 'body'), /unsynced changes/)
   await browser('reload')
-  await browser('wait', 'input[type=url], input[type=password]')
+  await browser('wait', 'input[type=url], .sign-in form')
   assert.match(await browser('get', 'text', 'body'), /Device notes/)
   await click('Device notes')
   await browser('wait', 'article p')

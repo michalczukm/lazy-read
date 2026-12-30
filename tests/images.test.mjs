@@ -165,20 +165,24 @@ async function storedImages(app, count) {
   assert.fail(`Expected ${count} stored images, got ${(await app.media()).length}`)
 }
 
-test('a confirmed deletion succeeds during an R2 outage and the next library sync cleans up', async t => {
+test('after an R2 outage each library sync cleans up only its own deleted images', async t => {
   const app = await setup(t)
-  const owner = await login(app)
-  const { article, path } = await app.seedLegacy(url)
+  const alice = await login(app)
+  const bob = await login(app, 'bob')
+  const first = await app.seedLegacy(url)
+  const second = await app.seedLegacy(url, undefined, undefined, bob.readerId)
   await app.advance(1000, { failMediaDeletes: true })
-  const removed = await owner.post('/api/organize', {
-    action: 'delete', id: article.id, confirmed: true, archived: false,
-  })
-  assert.equal(removed.status, 200)
-  assert.equal((await owner.get(path)).status, 404)
-  assert.deepEqual((await owner.library()).articles, [])
-  assert.equal((await app.media()).length, 1)
+  for (const [owner, { id, path }] of [[alice, first], [bob, second]]) {
+    const removed = await owner.post('/api/organize', { action: 'delete', id, confirmed: true, archived: false })
+    assert.equal(removed.status, 200)
+    assert.equal((await owner.get(path)).status, 404)
+    assert.deepEqual((await owner.library()).articles, [])
+  }
+  assert.equal((await app.media()).length, 2)
   await app.advance(2000)
-  await owner.library()
+  await alice.library()
+  assert.deepEqual(await storedImages(app, 1), [bob.readerId + '/' + second.path.slice('/api/media/'.length)])
+  await bob.library()
   await storedImages(app, 0)
 })
 
@@ -194,7 +198,7 @@ test('retrying an interrupted legacy download cleans only the old attempt when R
   assert.equal((await app.media()).length, 2)
   await app.advance(32_000)
   await owner.library()
-  assert.deepEqual(await storedImages(app, 1), [path.slice('/api/media/'.length)])
+  assert.deepEqual(await storedImages(app, 1), [owner.readerId + '/' + path.slice('/api/media/'.length)])
   assert.equal((await owner.get(path)).status, 200)
 })
 

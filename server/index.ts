@@ -14,9 +14,9 @@ import { listArticles, readArticle, retryArticle, saveArticle, saveMetadata } fr
 import { cleanupImages, readImage } from "./images";
 import { organize } from "./organize";
 import { issueShortcutKey, revokeShortcutKey, shortcutActive, validShortcutKey } from "./shortcut";
-import { loginLimit, session, signIn, signOut } from "./session";
+import { callback, loginLimit, session, startLogin, signOut, type LibraryEnv } from "./session";
 
-const currentTheme = "SELECT active, preferredDark, version, opId FROM readingTheme WHERE version > 0";
+const currentTheme = "SELECT active, preferredDark, version, opId FROM readingTheme WHERE readerId = ? AND version > 0";
 const identity = { opId: z.uuid(), id: z.uuid() };
 const operation = z.discriminatedUnion("action", [
   z.strictObject({
@@ -94,14 +94,24 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     for (const [path, image] of Object.entries(copy.images)) data.set(path, image, "image");
     return new Response(data);
   }
-  if (route === "POST /api/login") {
+  if (route === "GET /api/callback") return callback(request, env);
+  if (route === "GET /api/login" || route === "POST /api/login") {
     const limited = await loginLimit(request, env);
     if (limited) return error(429, limited);
+    if (request.method === "GET") return startLogin(request, env, "/#signed-in");
     const body = await readJson(request);
     if (body instanceof Response) return body;
-    const cookie = await signIn(env, body.password);
-    if (!cookie) return error(401, "Incorrect password.");
-    return Response.json({ ok: true }, { headers: { "Set-Cookie": cookie } });
+    const parsed = z.strictObject({ transfer: z.boolean(), readerId: z.uuid().optional() }).safeParse(body);
+    if (!parsed.success) return error(400, "Start sign-in from lazy-read.");
+    const redirect = await startLogin(request, env, parsed.data.transfer ? "/#transfer" : "/#signed-in", parsed.data.readerId);
+    if (redirect.status !== 302) return redirect;
+    return Response.json({ url: redirect.headers.get("Location") }, {
+      headers: { "Set-Cookie": redirect.headers.get("Set-Cookie")! },
+    });
+  }
+  if (route === "POST /api/logout") {
+    if (request.headers.has("Authorization")) return error(401, "Use a browser session to sign out.");
+    return signOut(request, env);
   }
 
   if (shortcut) {
@@ -109,32 +119,43 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     const ip = request.headers.get("CF-Connecting-IP") ?? "local";
     const check = await env.LIMITER.limit({ key: "shortcut:" + ip });
     if (!check.success) return error(429, "Too many save attempts. Try again in a minute.");
-    if (!await validShortcutKey(request, env.DB)) {
-      return error(401, "Check the Shortcut key in lazy-read Settings.");
-    }
+    const readerId = await validShortcutKey(request, env.DB);
+    if (!readerId) return error(401, "Check the Shortcut key in lazy-read Settings.");
+    return saveLink(request, { ...env, readerId }, ctx);
   }
-  const owner = shortcut ? null : await session(request, env.DB);
-  if (shortcut || (owner && route === "POST /api/articles")) {
-    const body = await readJson(request);
-    if (body instanceof Response) return body;
-    if (!await saveArticle(env, body.url, ctx)) {
-      return error(400, "Enter one public HTTPS article URL.");
-    }
-    return Response.json({ ok: true });
-  }
+  const owner = await session(request, env);
   if (!owner) return error(401, "Sign in to open your library.");
+  const { readerId, email, expiresAt } = owner;
+  if (route === "GET /api/session") return Response.json({ readerId, email, expiresAt });
+  // An old tab can still hold queued edits after another tab changes the session cookie.
+  if (request.headers.get("X-Reader") !== readerId) return error(401, "Sign in to the same account to resume sync.");
+  return library(request, { ...env, readerId }, ctx, owner, route);
+}
+
+async function saveLink(request: Request, env: LibraryEnv, ctx: ExecutionContext) {
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  if (!await saveArticle(env, body.url, ctx)) return error(400, "Enter one public HTTPS article URL.");
+  return Response.json({ ok: true });
+}
+
+async function library(
+  request: Request, env: LibraryEnv, ctx: ExecutionContext, owner: { tokenHash: ArrayBuffer, expiresAt: number }, route: string,
+) {
+  const { pathname, origin } = new URL(request.url);
+  if (route === "POST /api/articles") return saveLink(request, env, ctx);
   if (route === "GET /api/retired") {
-    const { results } = await env.DB.prepare("SELECT id FROM retiredArticles").all<{ id: string }>();
+    const { results } = await env.DB.prepare("SELECT id FROM retiredArticles WHERE readerId = ?").bind(env.readerId).all<{ id: string }>();
     return Response.json(results.map(row => row.id));
   }
-  if (route === "GET /api/priorities") return Response.json(await priorities(env.DB));
+  if (route === "GET /api/priorities") return Response.json(await priorities(env));
   if (route === "POST /api/priorities") {
     const body = await readJson(request, 1_000_000);
     if (body instanceof Response) return body;
     const parsed = z.strictObject({ ids: z.array(z.uuid()), version: z.int().nonnegative() }).safeParse(body);
     if (!parsed.success) return error(400, "Invalid Up next order.");
     const { ids, version } = parsed.data;
-    if (!await setPriorities(env.DB, ids, version)) return error(409, "Up next changed. Review the transfer again.");
+    if (!await setPriorities(env, ids, version)) return error(409, "Up next changed. Review the transfer again.");
     return Response.json({ ok: true });
   }
   if (route === "POST /api/import") {
@@ -145,7 +166,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     if (id === "conflict") return error(409, "Your library changed. Review the transfer again.");
     return Response.json({ ok: true, id });
   }
-  if (route === "GET /api/mcp/connections") return listConnections(env.DB);
+  if (route === "GET /api/mcp/connections") return listConnections(env);
   if (route === "POST /api/mcp/revoke") {
     const body = await readJson(request);
     if (body instanceof Response) return body;
@@ -153,13 +174,13 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     return revokeConnection(env, ctx, origin, body.id);
   }
   if (route === "GET /api/shortcut/key") {
-    return Response.json({ active: await shortcutActive(env.DB) });
+    return Response.json({ active: await shortcutActive(env) });
   }
   if (route === "POST /api/shortcut/key") {
-    return Response.json({ key: await issueShortcutKey(env.DB) });
+    return Response.json({ key: await issueShortcutKey(env) });
   }
   if (route === "POST /api/shortcut/revoke") {
-    await revokeShortcutKey(env.DB);
+    await revokeShortcutKey(env);
     return Response.json({ ok: true });
   }
   if (route === "POST /api/sync") {
@@ -173,11 +194,11 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
       id = await saveArticle(env, op.url, ctx, op);
       if (!id) return error(400, "Enter one public HTTPS article URL.");
     } else if (op.action === "metadata") {
-      id = await saveMetadata(env.DB, op);
+      id = await saveMetadata(env, op);
     } else if (op.action === "retry") {
       id = await retryArticle(env, op.id, ctx, op.opId);
     } else if (op.action === "move" || op.action === "pin" || op.action === "unpin") {
-      id = await move(env.DB, op);
+      id = await move(env, op);
     } else {
       id = await organize(env, op, op.opId);
       if (op.action === "delete") ctx.waitUntil(cleanupImages(env));
@@ -193,11 +214,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     if (body.action === "delete") ctx.waitUntil(cleanupImages(env));
     return Response.json({ ok: true });
   }
-  if (route === "POST /api/logout") {
-    const cookie = await signOut(env.DB, owner.tokenHash);
-    return Response.json({ ok: true }, { headers: { "Set-Cookie": cookie } });
-  }
-  if (route === "GET /api/theme") return Response.json(await env.DB.prepare(currentTheme).first());
+  if (route === "GET /api/theme") return Response.json(await env.DB.prepare(currentTheme).bind(env.readerId).first());
   if (route === "POST /api/theme") {
     const body = await readJson(request);
     if (body instanceof Response) return body;
@@ -207,21 +224,21 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
     const [, current] = await env.DB.batch<ThemeChange>([
       env.DB.prepare(`
         UPDATE readingTheme SET active = ?, preferredDark = ?, version = version + 1, opId = ?
-        WHERE version = ? AND EXISTS (SELECT 1 FROM sessions WHERE tokenHash = ? AND expiresAt > ?)
-      `).bind(active, preferredDark, opId, version, owner.tokenHash, Date.now()),
-      env.DB.prepare(currentTheme),
+        WHERE readerId = ? AND version = ? AND EXISTS (SELECT 1 FROM sessions WHERE tokenHash = ? AND expiresAt > ?)
+      `).bind(active, preferredDark, opId, env.readerId, version, owner.tokenHash, Date.now()),
+      env.DB.prepare(currentTheme).bind(env.readerId),
     ]);
     return Response.json(current.results[0] ?? null);
   }
   if (route === "GET /api/library") {
     ctx.waitUntil(cleanupImages(env));
-    return Response.json({ articles: await listArticles(env.DB), expiresAt: owner.expiresAt });
+    return Response.json({ articles: await listArticles(env), expiresAt: owner.expiresAt });
   }
   const progress = /^POST \/api\/articles\/([^/]+)\/progress$/.exec(route);
   if (progress) {
     const body = await readJson(request);
     if (body instanceof Response) return body;
-    const saved = await saveProgress(env.DB, progress[1], body);
+    const saved = await saveProgress(env, progress[1], body);
     if (saved === "invalid") return error(400, "Invalid reading progress.");
     return saved ? Response.json(saved) : error(404, "Reader view unavailable.");
   }
@@ -235,7 +252,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext) {
   if (image) return await readImage(env, image[1]) ?? error(404, "Image unavailable.");
   const read = /^GET \/api\/articles\/([^/]+)$/.exec(route);
   if (read) {
-    const article = await readArticle(env.DB, read[1]);
+    const article = await readArticle(env, read[1]);
     return article ? Response.json(article) : error(404, "Reader view unavailable.");
   }
   return error(404, "Not found.");

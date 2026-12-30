@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Copy, KeyRound, Plug, Settings as Gear, Share, X } from 'lucide-react'
 import { Assistance } from './Assistance'
 import { Backup } from './Backup'
-import { api, messageFor } from './api'
+import { account, api, messageFor, previewAccount } from './api'
 import { canSync, isLocal } from './session'
 import { Transfer } from './Transfer'
 import { ThemePicker } from './ThemePicker'
@@ -11,7 +11,7 @@ import './settings.css'
 type SettingsProps = { refresh: () => Promise<void> }
 
 export function Settings({ refresh }: SettingsProps) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(!!previewAccount())
   return (
     <>
       <button
@@ -92,6 +92,7 @@ function SettingsDialog({ close, refresh }: SettingsProps & { close: () => void 
       {isLocal()
         ? <p>This library stays on this device. Clearing site data will remove it.</p>
         : <>
+          {account() && <p>Signed in as <strong><bdi>{account()?.email}</bdi></strong></p>}
           <p>Cloud syncs links, reading progress, themes and existing notes. Each device downloads web articles. Export a backup before signing out to keep your downloads.</p>
           <button className="lazy-button" onClick={refresh} disabled={!canSync()}>Sync now</button>
         </>}

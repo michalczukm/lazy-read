@@ -24,10 +24,9 @@ async function loseResponse() {
   })()`)
 }
 
-async function preview(password = app.password) {
+async function preview() {
   await click('Enable cloud sync')
-  await browser('find', 'label', 'Password', 'fill', password)
-  await click('Preview transfer')
+  await click('Sign in to preview')
 }
 
 try {
@@ -52,17 +51,16 @@ try {
   await click('Settings')
   assert.match(await browser('snapshot', '-i'), /Enable cloud sync/)
   await click('Nord')
-  await preview('wrong')
-  await see('Incorrect password')
-  assert.equal(await evaluate(`(() => {
-    const field = document.querySelector('input[type=password]')
-    return field.ariaInvalid === 'true' && document.getElementById(field.getAttribute('aria-describedby'))?.innerText.includes('Incorrect password')
-  })()`), true)
-  await browser('find', 'label', 'Password', 'fill', 'edited')
-  assert.doesNotMatch(await browser('get', 'text', 'dialog'), /Incorrect password/)
-  await click('Cancel')
+  app.auth.unverified = true
+  await preview()
+  await see('Sign-in failed')
+  await see('Early snow')
+  assert.deepEqual((await owner.library()).articles, [])
+  app.auth.unverified = false
+  await click('Settings')
   await preview()
   await see('1 to add')
+  await see('alice@example.com')
   assert.deepEqual((await owner.library()).articles, [])
   await selectedTheme('Nord')
   assert.doesNotMatch(await browser('get', 'text', 'body'), /MCP clients|Sign out/)
@@ -70,7 +68,7 @@ try {
   await browser('wait', '--fn', 'document.body.innerText.includes("Enable cloud sync")')
   await selectedTheme('Nord')
   assert.equal((await owner.theme()).active, 'dracula')
-  assert.equal(await evaluate('fetch("/api/library").then(r => r.status)'), 401)
+  assert.equal(await evaluate('fetch("/api/session").then(r => r.status)'), 401)
   await preview()
   await see('1 to add')
   await loseResponse()
@@ -105,7 +103,7 @@ try {
   await see('Local library')
   await selectedTheme('Dracula')
   await click('Close settings')
-  assert.equal(await evaluate('fetch("/api/library").then(r => r.status)'), 401)
+  assert.equal(await evaluate('fetch("/api/session").then(r => r.status)'), 401)
   assert.deepEqual(await (await owner.get('/api/shortcut/key')).json(), { active: true })
   await seedLegacyNote('This device only')
   await browser('set', 'offline', 'on')
@@ -208,6 +206,9 @@ try {
   await see('Fresh snow')
   gone = true
   requests.length = 0
+  await click('Settings')
+  await preview()
+  await see('Transfer preview')
   await evaluate(`(() => {
     const send = window.fetch
     window.imports = []
@@ -216,9 +217,6 @@ try {
       return send(...args)
     }
   })()`)
-  await click('Settings')
-  await preview()
-  await see('Transfer preview')
   assert.match(await browser('get', 'text', 'dialog'), /4 on this device · 4 in Cloud/)
   assert.match(await browser('get', 'text', 'dialog'), /1 to add to Cloud · 3 matches/)
   assert.equal(await browser('get', 'count', 'dialog fieldset'), '1')

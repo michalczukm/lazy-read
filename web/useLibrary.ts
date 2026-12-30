@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Library } from '../shared'
 import { canSync, expired, finishSignOut, isLocal, locked, session } from './session'
-import { ApiError } from './api'
+import { account, ApiError } from './api'
 import { clearIcons, forgetLibrary, savedLibrary, syncCopies, visibleArticles, type Availability, type DeviceLibrary } from './offline'
 import { forgetPositions } from './progress'
 import { organize, prepareNext, syncCloud } from './library'
@@ -29,6 +29,8 @@ export function useLibrary() {
         setError('You have unsynced changes. Sync before signing out to keep them.')
         return
       }
+      const reader = account()
+      if (reader) localStorage.setItem('pendingLogout', reader.readerId)
       localStorage.setItem('session', 'logout')
       localStorage.removeItem('cloudUntil')
       detachTheme()
