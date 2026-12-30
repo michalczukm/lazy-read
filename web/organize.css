@@ -94,26 +94,8 @@
   align-items: center;
   justify-content: space-between;
 }
-.reorder {
-  padding-inline: 0.25rem;
-  font-size: var(--lazy-text-small);
-  font-weight: 400;
-  color: var(--lazy-color-muted);
-  background: transparent;
-  border-color: transparent;
-}
-.moves {
-  display: grid;
-  align-self: center;
-  margin-right: -0.625rem;
-}
-.moves button,
-.reorder[aria-pressed=true],
 .dots[aria-expanded=true] {
   color: var(--lazy-color-accent);
-}
-.moves button:disabled {
-  opacity: 0.3;
 }
 .article-row > .lazy-note {
   align-self: center;

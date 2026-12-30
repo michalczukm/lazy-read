@@ -3,7 +3,7 @@ import { pointerIntersection } from '@dnd-kit/collision'
 import { Accessibility, PointerActivationConstraints } from '@dnd-kit/dom'
 import { DragDropProvider, DragOverlay, PointerSensor, useDroppable } from '@dnd-kit/react'
 import { isSortable } from '@dnd-kit/react/sortable'
-import { ArrowUpDown, Bookmark, Check, Clock3, GripVertical } from 'lucide-react'
+import { Bookmark, Clock3, GripVertical } from 'lucide-react'
 import type { Article, Edit } from '../shared'
 import { articleName } from './ArticleActions'
 
@@ -15,8 +15,9 @@ const pointer = PointerSensor.configure({
 })
 
 type InboxProps = {
-  articles: Article[]
-  list: (rows: Article[], reorder?: boolean, gap?: number) => ReactNode
+  priorities: Article[]
+  recent: Article[]
+  list: (rows: Article[], gapHeight?: number) => ReactNode
   change: (edit: Edit) => Promise<void>
 }
 
@@ -30,23 +31,18 @@ function Destination({ id, active, children }: { id: string, active: boolean, ch
   return <section ref={ref} aria-labelledby={id} data-over={active && isDropTarget}>{children}</section>
 }
 
-export function Inbox({ articles, list, change }: InboxProps) {
-  const priorities = articles.filter(article => article.upNext !== null)
-    .sort((a, b) => a.upNext! - b.upNext!)
-  const recent = articles.filter(article => article.upNext === null)
-  const [reordering, setReordering] = useState(false)
+export function Inbox({ priorities, recent, list, change }: InboxProps) {
   const [drag, setDrag] = useState<{ id: string, index: number, height: number }>()
-  const source = drag && articles.find(article => article.id === drag.id)
-  const from = source ? priorities.indexOf(source) : -1
+  const from = drag ? priorities.findIndex(article => article.id === drag.id) : -1
+  const source = drag && (priorities[from] ?? recent.find(article => article.id === drag.id))
   const order = priorities.slice()
   if (source && drag && drag.index >= 0) {
     if (from >= 0) order.splice(from, 1)
     order.splice(drag.index, 0, source)
   }
-  const canReorder = priorities.length > 1
 
   return (
-    // The title opens Reader with Space or Enter. Menus and Reorder provide the keyboard alternatives.
+    // The title opens Reader with Space or Enter. The article menu provides keyboard moves.
     <DragDropProvider sensors={[pointer]} plugins={defaults => defaults.filter(plugin => plugin !== Accessibility)}
       onBeforeDragStart={({ operation: { source } }) => {
         if (!source?.element) return
@@ -93,14 +89,8 @@ export function Inbox({ articles, list, change }: InboxProps) {
             <div className="priority-heading">
               <h2 className="list-heading" id="up-next"><Bookmark aria-hidden="true" /> Up next</h2>
               {!priorities.length && <span className="lazy-note">Drop here</span>}
-              {canReorder && (
-                <button className="lazy-button reorder" aria-pressed={reordering} onClick={() => setReordering(!reordering)}>
-                  {reordering ? <Check aria-hidden="true" size={16} /> : <ArrowUpDown aria-hidden="true" size={16} />}
-                  {reordering ? 'Done' : 'Reorder'}
-                </button>
-              )}
             </div>
-            {list(order, reordering && canReorder, drag?.height)}
+            {list(order, drag?.height)}
           </Destination>
         )}
         {(recent.length > 0 || source) && (

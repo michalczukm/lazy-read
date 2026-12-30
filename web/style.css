@@ -191,7 +191,7 @@ h2 {
   gap: 0.125rem 0.3rem;
   line-height: 1.4;
 }
-.article-row:not(:has(.moves, > .lazy-note)) .article-details {
+.article-row:not(:has(> .lazy-note)) .article-details {
   margin-right: -1.875rem;
 }
 .article-details .source {
@@ -213,7 +213,7 @@ h2 {
     flex-basis: 100%;
     padding-bottom: 0;
   }
-  .article-row:not(:has(.moves, > .lazy-note)) .article-details {
+  .article-row:not(:has(> .lazy-note)) .article-details {
     margin-right: 0;
   }
   .article-link .duration,

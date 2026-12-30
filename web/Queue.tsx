@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Ellipsis, Search } from 'lucide-react'
+import { Ellipsis, Search } from 'lucide-react'
 import Fuse from 'fuse.js/basic'
 import { visibleArticles, type Availability, type Undo } from './offline'
 import type { Article, Edit } from '../shared'
@@ -131,7 +131,10 @@ export function Queue({ articles: saved, undo, refresh, appearance, offline, cop
       article={current} refresh={refresh} appearance={appearance} back={back} />
   }
 
-  function list(rows: Article[], reorder = false, gapHeight?: number) {
+  const priorities = inbox ? articles.filter(article => article.upNext !== null)
+    .sort((a, b) => a.upNext! - b.upNext!) : []
+
+  function list(rows: Article[], gapHeight?: number) {
     return (
       <ol className="articles">
         {rows.map((article, i) => gapHeight && article.upNext === null ? <DropGap key="gap" height={gapHeight} /> : (
@@ -140,24 +143,11 @@ export function Queue({ articles: saved, undo, refresh, appearance, offline, cop
             requestDelete={() => select({ id: article.id, deleting: true })}>
             <ArticleLink offline={offline} availability={copies[article.id]?.status} article={article} open={open} refresh={refresh} />
             {searching && <span className="lazy-note">{article.archived ? 'Archive' : 'Inbox'}</span>}
-            {reorder ? (
-              <div className="moves">
-                <button className="lazy-button lazy-button--icon" disabled={!i} aria-label={'Move up ' + articleName(article)}
-                  onClick={() => change({ action: 'move', id: article.id, before: rows[i - 1].id })}>
-                  <ArrowUp aria-hidden="true" />
-                </button>
-                <button className="lazy-button lazy-button--icon" disabled={i === rows.length - 1} aria-label={'Move down ' + articleName(article)}
-                  onClick={() => change({ action: 'move', id: article.id, before: rows[i + 2]?.id ?? null })}>
-                  <ArrowDown aria-hidden="true" />
-                </button>
-              </div>
-            ) : (
-              <button className="lazy-button lazy-button--icon dots" id={'actions-' + article.id}
-                aria-label={`Actions for ${articleName(article)}`} aria-haspopup="dialog" aria-expanded={selected === article}
-                onClick={() => select(selected === article ? undefined : { id: article.id })}>
-                <Ellipsis aria-hidden="true" />
-              </button>
-            )}
+            <button className="lazy-button lazy-button--icon dots" id={'actions-' + article.id}
+              aria-label={`Actions for ${articleName(article)}`} aria-haspopup="dialog" aria-expanded={selected === article}
+              onClick={() => select(selected === article ? undefined : { id: article.id })}>
+              <Ellipsis aria-hidden="true" />
+            </button>
           </ArticleRow>
         ))}
       </ol>
@@ -210,7 +200,7 @@ export function Queue({ articles: saved, undo, refresh, appearance, offline, cop
       <SaveArticle hidden={!inbox} refresh={refresh} />
       {error && <p role="alert" className="lazy-error">{error}</p>}
       {articles.length ? inbox ? (
-        <Inbox articles={articles} list={list} change={change} />
+        <Inbox priorities={priorities} recent={articles.filter(article => article.upNext === null)} list={list} change={change} />
       ) : list(articles) : searching ? (
         <section className="empty">
           <h2 aria-live="polite">{term ? 'No matching titles' : 'Find an article'}</h2>
@@ -230,7 +220,7 @@ export function Queue({ articles: saved, undo, refresh, appearance, offline, cop
         </section>
       )}
       {selected && (
-        <ArticleActions key={selected.id} article={selected} deleting={selection?.deleting} repair={copies[selected.id]?.repair} refresh={refresh}
+        <ArticleActions key={selected.id} article={selected} priorities={priorities} deleting={selection?.deleting} repair={copies[selected.id]?.repair} refresh={refresh}
           close={(focus = true) => {
             select(current => current === selection ? undefined : current)
             if (focus) requestAnimationFrame(() => {
