@@ -268,7 +268,7 @@
   border-radius: var(--lazy-radius-control);
   box-shadow: 0 8px 26px rgb(6 6 15 / 23%), 0 1px 5px rgb(6 6 15 / 13%);
   rotate: -1.25deg;
-  translate: 0 -70%;
+  translate: 0 calc(-100% - .75rem);
 }
 .drag-title strong {
   display: -webkit-box;
