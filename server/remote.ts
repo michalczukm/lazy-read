@@ -1,7 +1,6 @@
 import { isIP } from "node:net";
-import { DOMParser } from "linkedom";
 import { readResponse } from "../content/response";
-import { escapeText } from "../content/text";
+import { mediumArticle } from "./medium";
 import { publicUrl } from "./url";
 
 function publicAddress(address: string) {
@@ -42,28 +41,6 @@ async function resolve(host: string, type: string, signal: AbortSignal) {
   return (Answer || []).filter(record => record.type === 1 || record.type === 28);
 }
 
-async function netflixArticle(url: URL, maxBytes: number, signal: AbortSignal): Promise<Response> {
-  const feedUrl = url.origin + "/feed";
-  const feed = await fetchRemote(feedUrl, ["text/xml", "application/rss+xml", "application/xml"], maxBytes, signal);
-  if (feed.url !== feedUrl) throw new Error("Unexpected feed URL");
-  const xml = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(feed.bytes);
-  // Linkedom closes a truncated feed mid-article and exposes the fragment as a complete entry.
-  if (!xml.trimEnd().endsWith("</rss>")) throw new Error("Incomplete feed");
-  const document = new DOMParser().parseFromString(xml, "text/xml");
-  for (const item of document.querySelectorAll("channel > item")) {
-    // Medium appends a different source query to each RSS link.
-    if (item.querySelector("link")?.textContent?.split("?")[0] !== url.origin + url.pathname) continue;
-    const title = item.querySelector("title")?.textContent;
-    const body = item.getElementsByTagName("content:encoded")[0]?.textContent;
-    if (!title || !body) break;
-    const html = `<html><head><title>${escapeText(title)}</title></head><body><article>${body}</article></body></html>`;
-    return new Response(html, {
-      headers: { "Content-Type": "text/html; charset=utf-8", "X-Frame-Options": "DENY" },
-    });
-  }
-  throw new Error("Article unavailable in feed");
-}
-
 export async function fetchRemote(
   source: string, types: string[], maxBytes: number, signal = AbortSignal.timeout(10_000),
 ) {
@@ -81,10 +58,8 @@ export async function fetchRemote(
       redirect: "manual",
       signal,
     });
-    if (response.status === 403 && types.includes("text/html") && url.hostname === "netflixtechblog.com" &&
-        /^\/[^/]+-[a-f0-9]{12}$/.test(url.pathname)) {
-      void response.body?.cancel();
-      response = await netflixArticle(url, maxBytes, signal);
+    if (response.status === 403 && types.includes("text/html")) {
+      response = await mediumArticle(url, response, maxBytes, signal, fetchRemote);
     }
     const result = await readResponse(url, response, types, maxBytes);
     if (result) return result;

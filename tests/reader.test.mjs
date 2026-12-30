@@ -125,26 +125,44 @@ test('only public destinations receive requests, with no reader credentials, inc
   assert.ok(requests.every(item => item.cookie === null && item.auth === null))
 })
 
-test('a blocked Netflix TechBlog article can use its own full entry in the public feed', async t => {
-  const articleUrl = 'https://netflixtechblog.com/agent-isolation-c8f6e4c505e7'
+function blockedDomain(domain) {
+  const block = `<h2><span data-translate="unable_to_access">You are unable to access</span> ${domain}</h2>`
+  return new Response(block, { status: 403, headers: { 'content-type': 'text/html' } })
+}
+
+test('blocked Medium articles use the matching publication, profile or custom domain feed', async t => {
   const requests = []
+  const feeds = new Map()
   const app = await setup(t, publisher(url => {
     requests.push(url.href)
-    if (url.pathname !== '/feed') return new Response(null, { status: 403 })
+    const article = feeds.get(url.href)
+    if (!article) return url.hostname === 'netflixtechblog.com' ? blockedDomain('medium.com') : new Response(null, { status: 403 })
     return new Response(`<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
-      <item><link>https://other.test/agent-isolation-c8f6e4c505e7</link>
+      <item><link>https://other.test${article.pathname}</link>
         <title>Other site</title><content:encoded><![CDATA[<p>Wrong article</p>]]></content:encoded></item>
-      <item><link>${articleUrl}?source=rss----123</link><title><![CDATA[Agents & isolation]]></title>
+      <item><link>${article.href}?source=rss----123</link><title><![CDATA[Agents & isolation]]></title>
         <content:encoded><![CDATA[<p>How to isolate <a href="/agents">agents</a>.</p>
         <script>injected()</script><p>The end of the article.</p>]]></content:encoded></item>
     </channel></rss>`, { headers: { 'content-type': 'text/xml; charset=UTF-8' } })
   }))
-  const { title, reading } = await assist(app, articleUrl)
-  assert.equal(title, 'Agents & isolation')
-  assert.match(reading.html, /How to isolate .*https:\/\/netflixtechblog\.com\/agents.*The end of the article/s)
-  assert.doesNotMatch(reading.html, /Wrong article|injected/)
-  assert.equal(reading.frameBlocked, true)
-  assert.deepEqual(requests, [articleUrl, 'https://netflixtechblog.com/feed'])
+  for (const [prefix, path] of [
+    ['https://medium.com/airbnb-engineering', '/feed/airbnb-engineering'],
+    ['https://medium.com/@dan_abramov', '/feed/@dan_abramov'],
+    ['https://ev.medium.com', '/feed'],
+    ['https://netflixtechblog.com', '/feed'],
+  ]) {
+    const article = new URL(prefix + '/agent-isolation-c8f6e4c505e7')
+    const feed = article.origin + path
+    feeds.set(feed, article)
+    const source = article.href + '?source=share'
+    const { title, reading } = await assist(app, source)
+    assert.equal(title, 'Agents & isolation')
+    assert.ok(reading.html.includes(`href="${article.origin}/agents"`))
+    assert.match(reading.html, /How to isolate .*The end of the article/s)
+    assert.doesNotMatch(reading.html, /Wrong article|injected/)
+    assert.equal(reading.frameBlocked, true)
+    assert.deepEqual(requests.splice(0), [source, feed])
+  }
 
   const owner = await login(app)
   const missing = 'https://netflixtechblog.com/older-article-abcd1234abcd'
@@ -152,16 +170,42 @@ test('a blocked Netflix TechBlog article can use its own full entry in the publi
   assert.equal((await prepared(owner, missing)).status, 'failed')
 })
 
-test('a Netflix feed cut off mid-article leaves the link retryable', async t => {
-  const articleUrl = 'https://netflixtechblog.com/agent-isolation-c8f6e4c505e7'
-  const partial = `<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><item>
-    <link>${articleUrl}</link><title>Agents</title><content:encoded><![CDATA[<p>First paragraph only.</p>`
+test('a different publisher with a Medium-shaped article URL gets no feed request', async t => {
+  const requests = []
+  const app = await setup(t, publisher(url => {
+    requests.push(url.href)
+    return blockedDomain('notmedium.com')
+  }))
+  const owner = await login(app)
+  const other = 'https://publisher.test/agent-isolation-c8f6e4c505e7'
+  await owner.post('/api/articles', { url: other })
+  assert.equal((await prepared(owner, other)).status, 'failed')
+  assert.deepEqual(requests, [other])
+})
+
+test('Medium metadata needs a complete feed and a full article body', async t => {
+  const articleUrl = 'https://writer.medium.com/agent-isolation-f394d68d4e7'
+  const start = `<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><item>
+    <link>${articleUrl}</link><title>Agents</title>`
+  const finish = '</item></channel></rss>'
+  let feed = start + '<content:encoded><![CDATA[<p>First paragraph only.</p>'
   const app = await setup(t, publisher(url => url.pathname === '/feed'
-    ? new Response(partial, { headers: { 'content-type': 'text/xml' } })
+    ? new Response(feed, { headers: { 'content-type': 'text/xml' } })
     : new Response(null, { status: 403 })))
   const owner = await login(app)
   await owner.post('/api/articles', { url: articleUrl })
+  const failed = await prepared(owner, articleUrl)
+  assert.equal(failed.status, 'failed')
+  const retry = '/api/articles/' + failed.id + '/retry'
+  feed = start + '<description>Member preview only</description>' + finish
+  await owner.post(retry)
   assert.equal((await prepared(owner, articleUrl)).status, 'failed')
+  feed = start + '<content:encoded><![CDATA[<p>The full article.</p>]]></content:encoded>' + finish
+  await owner.post(retry)
+  const ready = await prepared(owner, articleUrl)
+  assert.equal(ready.title, 'Agents')
+  assert.equal(ready.linkOnly, true)
+  await assertLinksOnly(app)
 })
 
 test('access prompts, unsupported responses and oversized pages leave a recoverable original', async t => {
