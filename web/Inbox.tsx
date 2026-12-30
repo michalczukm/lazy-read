@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { pointerIntersection } from '@dnd-kit/collision'
 import { Accessibility, PointerActivationConstraints } from '@dnd-kit/dom'
 import { DragDropProvider, DragOverlay, PointerSensor, useDroppable } from '@dnd-kit/react'
+import { isSortable } from '@dnd-kit/react/sortable'
 import { ArrowUpDown, Bookmark, Check, Clock3, GripVertical } from 'lucide-react'
 import type { Article, Edit } from '../shared'
 import { articleName } from './ArticleActions'
@@ -47,7 +48,7 @@ export function Inbox({ articles, list, change }: InboxProps) {
   return (
     // The title opens Reader with Space or Enter. Menus and Reorder provide the keyboard alternatives.
     <DragDropProvider sensors={[pointer]} plugins={defaults => defaults.filter(plugin => plugin !== Accessibility)}
-      onDragStart={({ operation: { source } }) => {
+      onBeforeDragStart={({ operation: { source } }) => {
         if (!source?.element) return
         setDrag({
           id: String(source.id),
@@ -55,16 +56,24 @@ export function Inbox({ articles, list, change }: InboxProps) {
           height: source.element.getBoundingClientRect().height,
         })
       }}
-      onDragOver={({ operation: { target, position } }) => {
-        if (!drag || target?.id === 'gap') return
-        let index = order.findIndex(a => a.id === target?.id)
-        if (target?.id === 'up-next') index = 0
-        else if (index < 0) index = from
-        else if (drag.index < 0 && target?.shape && position.current.y > target.shape.center.y) index++
+      onCollision={({ collisions }, manager) => {
+        const id = collisions[0]?.id
+        if (!drag || id === 'gap' || id === drag.id) return
+        const target = manager.registry.droppables.get(id)
+        let index = id === 'up-next' ? 0 : from
+        if (target?.shape && isSortable(target)) {
+          index = target.index
+          if (drag.index >= 0 && drag.index < target.index) index--
+          if (manager.dragOperation.position.current.y > target.shape.center.y) index++
+        }
         if (index !== drag.index) setDrag({ ...drag, index })
       }}
-      onDragEnd={async ({ canceled, operation: { target }, suspend }) => {
+      onDragEnd={async ({ canceled, operation: { target }, nativeEvent, suspend }) => {
         if (canceled || !target || !source || !drag) return setDrag(undefined)
+        // Pointer-up can arrive before dnd kit processes the final frame of movement.
+        if (nativeEvent instanceof PointerEvent && !target.element?.closest('section')?.contains(
+          document.elementFromPoint(nativeEvent.clientX, nativeEvent.clientY)
+        )) return setDrag(undefined)
         const { id } = source
         const drop = suspend()
         try {
