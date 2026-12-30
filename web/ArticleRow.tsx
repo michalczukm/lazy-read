@@ -1,16 +1,24 @@
-import { useRef, useState, type ReactNode, type Touch } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode, type Touch } from 'react'
+import { pointerIntersection } from '@dnd-kit/collision'
+import { useSortable } from '@dnd-kit/react/sortable'
 import { Bookmark, Trash2 } from 'lucide-react'
 
 const threshold = 80
 
 type RowProps = {
   id: string
+  index: number
+  draggable: boolean
   add?: () => void
   requestDelete: () => void
   children: ReactNode
 }
 
-export function ArticleRow({ id, add, requestDelete, children }: RowProps) {
+export function ArticleRow({ id, index, draggable, add, requestDelete, children }: RowProps) {
+  const { ref, isDragging } = useSortable({
+    id, index, plugins: [], collisionDetector: pointerIntersection,
+    disabled: draggable ? { droppable: !!add } : true,
+  })
   const start = useRef<{ x: number, y: number }>(null)
   const moved = useRef(false)
   const [offset, setOffset] = useState(0)
@@ -19,6 +27,12 @@ export function ArticleRow({ id, add, requestDelete, children }: RowProps) {
     start.current = null
     setOffset(0)
   }
+
+  useLayoutEffect(() => {
+    if (!isDragging) return
+    moved.current = true
+    cancel()
+  }, [isDragging])
 
   function distance(touch: Touch) {
     if (!start.current) return 0
@@ -35,7 +49,8 @@ export function ArticleRow({ id, add, requestDelete, children }: RowProps) {
 
   const ready = Math.abs(offset) >= threshold
   return (
-    <li data-id={id}
+    <li data-id={id} ref={draggable ? ref : undefined}
+      className={isDragging ? add ? 'drag-source' : 'drop-gap' : undefined}
       onPointerDown={() => { moved.current = false }}
       onTouchStart={event => {
         if (event.touches.length !== 1 || (event.target as Element).closest('button:not(.article-link)')) {
