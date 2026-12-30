@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { autoUpdate, computePosition, flip, offset, shift, size } from '@floating-ui/dom'
-import { Archive, ArchiveRestore, Bookmark, BookmarkMinus, ImageDown, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowDown, ArrowUp, Bookmark, BookmarkMinus, ImageDown, Trash2 } from 'lucide-react'
 import type { Article, Edit } from '../shared'
 import { messageFor } from './api'
 import { downloadImages, organize } from './library'
@@ -10,17 +10,19 @@ export function articleName(article: Article) {
   return article.title || article.url.replace(/^https?:\/\//, '')
 }
 
-type Action = Exclude<Edit['action'], 'move'> | 'images'
+type Action = Edit['action'] | 'images'
 
 type ActionsProps = {
   article: Article
+  priorities: Article[]
   repair?: boolean
   deleting?: boolean
   refresh: () => Promise<void>
   close: (focus?: boolean) => void
 }
 
-export function ArticleActions({ article, repair, deleting, refresh, close }: ActionsProps) {
+export function ArticleActions({ article, priorities, repair, deleting, refresh, close }: ActionsProps) {
+  const index = priorities.indexOf(article)
   const dialog = useRef<HTMLDialogElement>(null)
   const [confirming, setConfirming] = useState(!!deleting)
   const [pending, setPending] = useState<Action>()
@@ -75,11 +77,11 @@ export function ArticleActions({ article, repair, deleting, refresh, close }: Ac
     }
   }, [modal, article.id])
 
-  async function change(action: Action) {
+  async function change(action: Action, before?: string | null) {
     setPending(action)
     try {
       if (action === 'images') await downloadImages(article)
-      else await organize({ action, id: article.id, archived: article.archived, confirmed: confirming })
+      else await organize({ action, before, id: article.id, archived: article.archived, confirmed: confirming })
       await refresh()
       close()
     } catch (error) {
@@ -137,6 +139,16 @@ export function ArticleActions({ article, repair, deleting, refresh, close }: Ac
               ) : (
                 <button disabled={!!pending} onClick={() => change('unpin')}>
                   <BookmarkMinus aria-hidden="true" size={20} /> Unpin
+                </button>
+              )}
+              {index > 0 && (
+                <button disabled={!!pending} onClick={() => change('move', priorities[index - 1].id)}>
+                  <ArrowUp aria-hidden="true" size={20} /> Move up
+                </button>
+              )}
+              {index >= 0 && index < priorities.length - 1 && (
+                <button disabled={!!pending} onClick={() => change('move', priorities[index + 2]?.id ?? null)}>
+                  <ArrowDown aria-hidden="true" size={20} /> Move down
                 </button>
               )}
               <button disabled={!!pending} aria-label="Archive article" onClick={() => change('archive')}>

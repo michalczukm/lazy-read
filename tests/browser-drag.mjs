@@ -77,8 +77,8 @@ try {
   await browser('mouse', 'up')
   await order('Autumn', 'Winter')
   await lift('Spring')
-  await point('#up-next')
-  await browser('wait', '.drop-gap')
+  await point('[aria-label="Autumn"]', 0.3)
+  await browser('wait', '.drop-gap:first-child')
   await evaluate(`['pointermove', 'pointerup'].forEach(type => document.body.dispatchEvent(
     new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: 0, clientY: 0, bubbles: true })
   ))`)
@@ -102,6 +102,17 @@ try {
   const version = 7 // Three insertions, two undos, one unpin and one reorder. Cancelled drops must not sync.
   for (let i = 0; i < 50 && (await priorities()).version < version; i++) await delay(100)
   assert.deepEqual(await priorities(), { version, ids: expected })
+
+  await lift('Spring')
+  const [winter, autumn] = expected
+  assert.equal((await owner.post('/api/priorities', { version, ids: [autumn, winter] })).status, 200)
+  await evaluate("window.dispatchEvent(new Event('online'))")
+  await browser('wait', '--fn', `${list('up-next')}[0] === 'Autumn'`)
+  await evaluate('Promise.all(document.getAnimations().map(a => a.finished.catch(() => {}))).then(() => true)')
+  await point('[aria-label="Autumn"]', 0.3)
+  await browser('wait', '.drop-gap')
+  await browser('mouse', 'up')
+  await order('Spring', 'Autumn', 'Winter')
   console.log('Inbox drag, cancellation, Undo, offline reload and Cloud sync passed.')
 } finally {
   await browser('close')
