@@ -42,7 +42,7 @@ async function resolve(host: string, type: string, signal: AbortSignal) {
   return (Answer || []).filter(record => record.type === 1 || record.type === 28);
 }
 
-async function netflixPost(url: URL, maxBytes: number, signal: AbortSignal): Promise<Response> {
+async function netflixArticle(url: URL, maxBytes: number, signal: AbortSignal): Promise<Response> {
   const feedUrl = url.origin + "/feed";
   const feed = await fetchRemote(feedUrl, ["text/xml", "application/rss+xml", "application/xml"], maxBytes, signal);
   if (feed.url !== feedUrl) throw new Error("Unexpected feed URL");
@@ -59,7 +59,7 @@ async function netflixPost(url: URL, maxBytes: number, signal: AbortSignal): Pro
       headers: { "Content-Type": "text/html; charset=utf-8", "X-Frame-Options": "DENY" },
     });
   }
-  throw new Error("Post unavailable in feed");
+  throw new Error("Article unavailable in feed");
 }
 
 export async function fetchRemote(
@@ -82,7 +82,7 @@ export async function fetchRemote(
     if (response.status === 403 && types.includes("text/html") && url.hostname === "netflixtechblog.com" &&
         /^\/[^/]+-[a-f0-9]{12}$/.test(url.pathname)) {
       void response.body?.cancel();
-      response = await netflixPost(url, maxBytes, signal);
+      response = await netflixArticle(url, maxBytes, signal);
     }
     const result = await readResponse(url, response, types, maxBytes);
     if (result) return result;
