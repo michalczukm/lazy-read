@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
+import { browser, click, evaluate, seedLegacyNote, see, signIn } from './browser-helpers.mjs'
+import { login } from './client.mjs'
+import { serve } from './harness.mjs'
+
+const app = await serve()
+const list = id => `Array.from(document.querySelectorAll('[aria-labelledby="${id}"] strong'), el => el.innerText)`
+
+async function order(...expected) {
+  await browser('wait', '--fn', `!document.querySelector('.drag-title') &&
+    JSON.stringify(${list('up-next')}) === '${JSON.stringify(expected)}'`)
+}
+
+async function point(selector, fraction = 0.5) {
+  const [x, y] = await evaluate(`(() => {
+    const rect = document.querySelector('${selector}').getBoundingClientRect()
+    return [rect.left + rect.width / 2, rect.top + rect.height * ${fraction}]
+  })()`)
+  await browser('mouse', 'move', String(Math.round(x)), String(Math.round(y)))
+}
+
+async function lift(title, touch = false) {
+  const selector = `[aria-label="${title}"]`
+  await point(selector)
+  if (touch) {
+    // Chromium requires a live pointer for capture, and agent-browser has no long press.
+    await evaluate(`window.addEventListener('pointerdown', event => {
+      Object.defineProperty(event, 'pointerType', { value: 'touch' })
+    }, { capture: true, once: true })`)
+  }
+  await browser('mouse', 'down')
+  if (!touch) await point(selector, 0.3)
+  await browser('wait', '.drag-title')
+}
+
+async function drop(selector, fraction) {
+  await point(selector, fraction)
+  await browser('mouse', 'up')
+}
+
+try {
+  const owner = await login(app)
+  await browser('open', app.url)
+  await browser('set', 'viewport', '390', '844')
+  await signIn(app.password)
+  await browser('set', 'offline', 'on')
+  await see('Offline ·')
+  for (const title of ['Autumn', 'Winter', 'Spring']) await seedLegacyNote(title)
+
+  await lift('Autumn', true)
+  await drop('#up-next')
+  await order('Autumn')
+  await lift('Winter')
+  await drop('[aria-label="Autumn"]', 0.8)
+  await order('Autumn', 'Winter')
+  await lift('Spring')
+  await drop('[aria-label="Winter"]', 0.2)
+  await order('Autumn', 'Spring', 'Winter')
+  await see('Added to Up next')
+  await click('Undo')
+  await order('Autumn', 'Winter')
+  assert.deepEqual(await evaluate(list('recent')), ['Spring'])
+
+  await lift('Winter')
+  await point('#up-next')
+  await browser('wait', '--fn', `${list('up-next')}[0] === 'Winter'`)
+  await browser('press', 'Escape')
+  await browser('mouse', 'up')
+  await order('Autumn', 'Winter')
+  await lift('Autumn')
+  await drop('#recent')
+  await order('Winter')
+  assert.deepEqual(await evaluate(list('recent')), ['Spring', 'Autumn'])
+  await click('Undo')
+  await order('Autumn', 'Winter')
+  await lift('Winter')
+  await drop('[aria-label="Autumn"]', 0.2)
+  await order('Winter', 'Autumn')
+  await browser('reload')
+  await order('Winter', 'Autumn')
+  await browser('set', 'offline', 'off')
+  await evaluate("window.dispatchEvent(new Event('online'))")
+  const synced = async () => (await owner.library()).articles.filter(a => a.upNext !== null)
+    .sort((a, b) => a.upNext - b.upNext).map(a => a.title)
+  for (let i = 0; i < 50 && (await synced())[0] !== 'Winter'; i++) await delay(100)
+  assert.deepEqual(await synced(), ['Winter', 'Autumn'])
+  console.log('Inbox drag, cancellation, Undo, offline reload and Cloud sync passed.')
+} finally {
+  await browser('close')
+  await app.close()
+}

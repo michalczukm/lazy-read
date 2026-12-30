@@ -124,10 +124,11 @@ export async function organize(edit: Edit | { action: 'undo' | 'expire', token: 
     if (edit.action === 'delete') {
       if (!edit.confirmed) throw new ApiError('Confirm deletion first.', 400)
     } else if (!editArticle(library, edit)) return
+    const action = edit.action === 'move' && before === undefined ? 'pin' : edit.action
     const held = edit.action === 'archive' || edit.action === 'restore'
     const token = (held && !isLocal() && library.outbox.at(-1)?.opId) || crypto.randomUUID()
     library.undo = [...pending.filter(item => item.action === 'delete'), {
-      token, until: Date.now() + 6000, id, action: edit.action, archived: article.archived, upNext: article.upNext, before,
+      token, until: Date.now() + 6000, id, action, archived: article.archived, upNext: article.upNext, before,
     }]
   })
   forgetIcons(removed, current.articles)

@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, ArrowUpDown, Bookmark, Check, Clock3, Ellipsis, Search } from 'lucide-react'
+import { ArrowDown, ArrowUp, Ellipsis, Search } from 'lucide-react'
 import Fuse from 'fuse.js/basic'
 import { visibleArticles, type Availability, type Undo } from './offline'
 import type { Article, Edit } from '../shared'
 import { organize } from './library'
 import { messageFor } from './api'
 import { SaveArticle } from './SaveArticle'
+import { Inbox, DropGap } from './Inbox'
 import { ArticleRow } from './ArticleRow'
 import { ArticleLink } from './ArticleLink'
 import { Reader } from './Reader'
@@ -85,10 +86,6 @@ export function Queue({ articles: saved, undo, refresh, appearance, offline, cop
   const articles = term && titles
     ? titles.search(fold(term)).map(result => result.item)
     : library.filter(article => article.archived === archived)
-  const priorities = articles.filter(article => article.upNext !== null)
-    .sort((a, b) => a.upNext! - b.upNext!)
-  const recent = articles.filter(article => article.upNext === null)
-  const [reordering, setReordering] = useState(false)
   const [error, setError] = useState('')
   async function change(edit: Edit | { action: 'undo', token: string }) {
     setError('')
@@ -134,11 +131,11 @@ export function Queue({ articles: saved, undo, refresh, appearance, offline, cop
       article={current} refresh={refresh} appearance={appearance} back={back} />
   }
 
-  function list(rows: Article[], reorder = false) {
+  function list(rows: Article[], reorder = false, gapHeight?: number) {
     return (
       <ol className="articles">
-        {rows.map((article, i) => (
-          <ArticleRow key={article.id} id={article.id}
+        {rows.map((article, i) => gapHeight && article.upNext === null ? <DropGap key="gap" height={gapHeight} /> : (
+          <ArticleRow key={article.id} id={article.id} index={i} draggable={inbox && !selected}
             add={inbox && article.upNext === null ? () => change({ id: article.id, action: 'pin' }) : undefined}
             requestDelete={() => select({ id: article.id, deleting: true })}>
             <ArticleLink offline={offline} availability={copies[article.id]?.status} article={article} open={open} refresh={refresh} />
@@ -175,10 +172,10 @@ export function Queue({ articles: saved, undo, refresh, appearance, offline, cop
           <button className="lazy-button lazy-button--text" onClick={() => setQuery(undefined)}>Done</button>
         ) : (
           <div className="actions">
-            <button className="lazy-button lazy-button--icon" aria-label="Search" onClick={() => { setReordering(false); setQuery('') }}>
+            <button className="lazy-button lazy-button--icon" aria-label="Search" onClick={() => setQuery('')}>
               <Search aria-hidden="true" />
             </button>
-            <button className="lazy-button lazy-button--text" onClick={() => { setReordering(false); setArchived(!archived) }}>
+            <button className="lazy-button lazy-button--text" onClick={() => setArchived(!archived)}>
               {archived ? 'Inbox' : 'Archive'}
             </button>
           </div>
@@ -213,28 +210,7 @@ export function Queue({ articles: saved, undo, refresh, appearance, offline, cop
       <SaveArticle hidden={!inbox} refresh={refresh} />
       {error && <p role="alert" className="lazy-error">{error}</p>}
       {articles.length ? inbox ? (
-        <div className="inbox">
-          {priorities.length > 0 && (
-            <section aria-labelledby="up-next">
-              <div className="priority-heading">
-                <h2 className="list-heading" id="up-next"><Bookmark aria-hidden="true" /> Up next</h2>
-                {priorities.length > 1 && (
-                  <button className="lazy-button reorder" aria-pressed={reordering} onClick={() => setReordering(!reordering)}>
-                    {reordering ? <Check aria-hidden="true" size={16} /> : <ArrowUpDown aria-hidden="true" size={16} />}
-                    {reordering ? 'Done' : 'Reorder'}
-                  </button>
-                )}
-              </div>
-              {list(priorities, reordering && priorities.length > 1)}
-            </section>
-          )}
-          {recent.length > 0 && (
-            <section aria-labelledby="recent">
-              <h2 className="list-heading" id="recent"><Clock3 aria-hidden="true" /> Recently saved</h2>
-              {list(recent)}
-            </section>
-          )}
-        </div>
+        <Inbox articles={articles} list={list} change={change} />
       ) : list(articles) : searching ? (
         <section className="empty">
           <h2 aria-live="polite">{term ? 'No matching titles' : 'Find an article'}</h2>

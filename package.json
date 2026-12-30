@@ -19,6 +19,9 @@
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.2",
+    "@dnd-kit/collision": "0.5.4",
+    "@dnd-kit/dom": "0.5.4",
+    "@dnd-kit/react": "0.5.4",
     "@floating-ui/dom": "1.8.1",
     "@lazy/theme": "github:michalczukm/lazy-theme#4e03501afe2d0df97eceb3545ba1740f30402e4f",
     "@modelcontextprotocol/server": "2.5.0",

@@ -25,7 +25,9 @@ Reader shows a note when an image download fails. For missing illustrations, ope
 
 ## Pick a read
 
-New articles enter **Recently saved**. Swipe right or choose **… → Add to Up next**. Use **Reorder** beside **Up next** to move articles with the arrows, then tap **Done**. Choose **… → Unpin** to return an article to **Recently saved**. Each article appears once in Inbox. Saving a link again keeps its place or restores it from Archive.
+New articles enter **Recently saved**. On a touchscreen, hold a title until it lifts, then drag it. With a mouse, drag the title directly. Drop it into **Up next** where you want to read it, or drag it back to **Recently saved** to return it to its place by date. Release outside both sections or press **Escape** to cancel.
+
+You can also swipe right or choose **… → Add to Up next**. Use **Reorder** beside **Up next** to move articles with the arrows, then tap **Done**. Choose **… → Unpin** to return an article to **Recently saved**. Each article appears once in Inbox. Saving a link again keeps its place or restores it from Archive.
 
 Swipe left or choose **… → Delete** to open the confirmation. **Undo** reverses the latest list change for six seconds. Each confirmed deletion has its own six-second window, even if you make another change. The device keeps the article and its reading progress until the window closes. If you close the app first, it finishes pending deletions when you return.
 
