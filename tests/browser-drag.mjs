@@ -77,8 +77,8 @@ try {
   await browser('mouse', 'up')
   await order('Autumn', 'Winter')
   await lift('Spring')
-  await point('#up-next')
-  await browser('wait', '.drop-gap')
+  await point('[aria-label="Autumn"]', 0.3)
+  await browser('wait', '.drop-gap:first-child')
   await evaluate(`['pointermove', 'pointerup'].forEach(type => document.body.dispatchEvent(
     new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', isPrimary: true, clientX: 0, clientY: 0, bubbles: true })
   ))`)

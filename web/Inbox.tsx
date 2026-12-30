@@ -58,8 +58,9 @@ export function Inbox({ priorities, recent, list, change }: InboxProps) {
         const target = manager.registry.droppables.get(id)
         let index = id === 'up-next' ? 0 : from
         if (target?.shape && isSortable(target)) {
-          index = target.index
-          if (drag.index >= 0 && drag.index < target.index) index--
+          // Inserting the gap can shift a sortable's live index before React updates the drag state.
+          index = target.sortable.initialIndex
+          if (from >= 0 && from < index) index--
           if (manager.dragOperation.position.current.y > target.shape.center.y) index++
         }
         if (index !== drag.index) setDrag({ ...drag, index })
