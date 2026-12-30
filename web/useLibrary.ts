@@ -15,6 +15,7 @@ export function useLibrary() {
   const [copies, setCopies] = useState<Availability>({})
   const [error, setError] = useState('')
   const generation = useRef(0)
+  const reader = useRef(account()?.readerId)
 
   async function signOut() {
     try {
@@ -29,10 +30,6 @@ export function useLibrary() {
         setError('You have unsynced changes. Sync before signing out to keep them.')
         return
       }
-      const reader = account()
-      if (reader) localStorage.setItem('pendingLogout', reader.readerId)
-      localStorage.setItem('session', 'logout')
-      localStorage.removeItem('cloudUntil')
       detachTheme()
       forgetPositions()
       await refresh()
@@ -44,11 +41,17 @@ export function useLibrary() {
 
   async function refresh() {
     const started = session()
+    const currentReader = account()?.readerId
+    if (reader.current && currentReader && reader.current !== currentReader) {
+      setLibrary(undefined)
+      setCopies({})
+    }
+    reader.current = currentReader
     const run = ++generation.current
     const active = () => run === generation.current && session() === started
     setError('')
     setPaused(expired())
-    if (locked() || isLocal()) void finishSignOut()
+    void finishSignOut()
     if (locked()) {
       setLibrary(null)
       setCopies({})
@@ -147,12 +150,16 @@ export function useLibrary() {
     function resume() {
       if (!document.hidden) void refresh()
     }
+    function blocked() {
+      setError('Close other lazy-read tabs to finish updating this device.')
+    }
     function onStorage(event: StorageEvent) {
       if (event.key === 'session' || event.key === 'cloudUntil') void refresh()
     }
     function onShow(event: PageTransitionEvent) {
       if (event.persisted) resume()
     }
+    window.addEventListener('libraryblocked', blocked)
     window.addEventListener('pageshow', onShow)
     window.addEventListener('storage', onStorage)
     window.addEventListener('expired', refresh)
@@ -161,6 +168,7 @@ export function useLibrary() {
     document.addEventListener('visibilitychange', resume)
     return () => {
       generation.current++
+      window.removeEventListener('libraryblocked', blocked)
       window.removeEventListener('pageshow', onShow)
       window.removeEventListener('storage', onStorage)
       window.removeEventListener('expired', refresh)

@@ -78,6 +78,6 @@ If interrupted, the device stays Local. Cloud may already contain some uploads. 
 Use Cloud only on a trusted device. After at most 90 days, or sooner if the session becomes inactive or access is suspended, sync pauses while reading and editing continue. Tap **Sign in again** with the same account to resume. To change readers, sign out first. Anyone who can unlock this device may be able to read downloaded articles.
 
 - **Settings → Stop syncing on this device → Keep local copy** syncs and checks downloads before switching to Local. Stay online. If downloads are incomplete, check your connection and free space, then try again.
-- **Sign out** clears the library and downloads from this device. Sync pending edits first and back up any web copies you want to keep.
+- **Sign out** clears the library and downloads from this device. Sync pending edits first and back up any web copies you want to keep. Your theme stays on this device. Signing out discards an unsynced theme change from the upload queue.
 
 Both actions leave the Cloud library, Shortcut key and MCP connections active. The Shortcut continues saving to Cloud.

@@ -14,7 +14,13 @@ export function session() {
 export type Account = { readerId: string, email: string }
 
 export function account(value = session()): Account | undefined {
-  if (value?.startsWith('{')) return JSON.parse(value)
+  if (!value?.startsWith('{')) return
+  try {
+    const { readerId, email } = JSON.parse(value)
+    if (typeof readerId === 'string' && typeof email === 'string') return { readerId, email }
+  } catch {
+    return
+  }
 }
 
 // A transfer preview belongs to this tab until the reader confirms the merge.
@@ -32,7 +38,7 @@ export async function request(url: string, init?: RequestInit) {
   const started = session()
   const reader = account()?.readerId ?? (started === 'local' ? preview?.readerId : undefined)
   const headers = new Headers(init?.headers)
-  const expected = url === '/api/logout' ? reader ?? localStorage.getItem('pendingLogout') : reader
+  const expected = url === '/api/logout' ? localStorage.getItem('pendingLogout') ?? reader : reader
   if (expected) headers.set('X-Reader', expected)
   const response = await fetch(url, { cache: 'no-store', ...init, headers })
   if (started !== session()) throw new DOMException('Session changed.', 'AbortError')

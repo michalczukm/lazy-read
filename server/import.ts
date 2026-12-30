@@ -100,6 +100,11 @@ function writeArticle(
   ];
 }
 
+function recordImport({ DB: db, readerId }: LibraryEnv, opId: string, id: string) {
+  return db.prepare("INSERT INTO syncReceipts (readerId, opId, id) SELECT ?, ?, ? WHERE changes() = 1")
+    .bind(readerId, opId, id);
+}
+
 async function mergeMetadata(env: LibraryEnv, request: z.infer<typeof metadata>, replay: D1PreparedStatement) {
   const { DB: db, readerId } = env;
   const { merge, archived, paragraph, opId, title, minutes, remainingMinutes: estimate } = request;
@@ -125,7 +130,7 @@ async function mergeMetadata(env: LibraryEnv, request: z.infer<typeof metadata>,
           ELSE coalesce(remainingMinutes, ?7) END
       WHERE readerId = ?1 AND ${match}
     `).bind(readerId, archived, paragraph, Number(advance), title ?? null, minutes ?? null, remaining, ...args),
-    db.prepare("INSERT INTO syncReceipts (readerId, opId, id) SELECT ?, ?, ? WHERE changes() = 1").bind(readerId, opId, id),
+    recordImport(env, opId, id),
     replay,
   ]);
   return results.at(-1)!.results[0]?.id ?? "conflict";
@@ -165,7 +170,7 @@ export async function importArticle(env: LibraryEnv, body: unknown) {
     const writes = writeArticle(env, request.data, version, reader);
     const results = await db.batch<{ id: string }>([
       ...writes,
-      db.prepare("INSERT INTO syncReceipts (readerId, opId, id) SELECT ?, ?, ? WHERE changes() = 1").bind(readerId, opId, id),
+      recordImport(env, opId, id),
       replay,
       db.prepare(`
         DELETE FROM imageCleanup WHERE readerId = ?1 AND id = ?2 AND startedAt = ?3

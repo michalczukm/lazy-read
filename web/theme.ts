@@ -8,8 +8,10 @@ let unsaved: DeviceTheme | undefined
 const fallback = sessionStorage.getItem('deviceTheme')
 if (fallback) {
   sessionStorage.removeItem('deviceTheme')
-  const theme = deviceTheme.safeParse(JSON.parse(fallback))
-  if (theme.success && !localStorage.getItem('readingTheme')) save(theme.data)
+  try {
+    const theme = deviceTheme.parse(JSON.parse(fallback))
+    if (!localStorage.getItem('readingTheme')) save({ active: theme.active, preferredDark: theme.preferredDark, version: 0 })
+  } catch {}
 }
 const legacy = localStorage.getItem('appearance')
 if (localStorage.getItem('readingTheme') === null && (legacy === 'dark' || legacy === 'light')) {

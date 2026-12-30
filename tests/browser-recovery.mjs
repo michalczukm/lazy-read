@@ -35,6 +35,10 @@ try {
   await evaluate("window.dispatchEvent(new Event('online'))")
   await browser('wait', '--fn', '/Text only|Available offline/.test(document.body.innerText)')
   assert.match(await browser('get', 'text', 'main'), /Text only/)
+  await click('Seasons in the valley')
+  await browser('wait', 'article img')
+  assert.ok(await evaluate('document.querySelector("article img").src.startsWith("blob:")'))
+  await click('Back')
   await click('Refresh')
   await see('Available offline')
 

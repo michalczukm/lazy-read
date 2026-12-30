@@ -68,3 +68,57 @@ test('suspension blocks existing sessions and future sign-ins without deleting t
   assert.doesNotMatch(blocked.headers.get('location') ?? '', /#signed-in/)
   assert.equal((await app.db.prepare('SELECT count(*) n FROM articles').first('n')), 1)
 })
+
+test('interactive sign-in replaces an unrelated browser-only session without granting access to it', async t => {
+  const app = await setup(t)
+  const bob = await login(app, 'bob')
+  const complete = await beginLogin(app, app.aliceId)
+  const response = await complete('alice', undefined, bob.cookie)
+  assert.equal(response.headers.get('location'), '/#signed-in')
+  assert.equal((await bob.get('/api/session')).status, 401)
+})
+
+test('signing out during the provider exchange cancels the pending callback', async t => {
+  const app = await setup(t)
+  const alice = await login(app)
+  const start = await app.request('/api/login', jsonPost({ transfer: false, readerId: alice.readerId }, alice.cookie))
+  const state = new URL((await start.json()).url).searchParams.get('state')
+  const cookie = alice.cookie + '; ' + start.headers.get('set-cookie').split(';')[0]
+  const exchanging = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const original = app.auth.handle
+  app.auth.handle = async (request, offset) => {
+    if (request.url.endsWith('/authenticate')) {
+      exchanging.resolve()
+      await resume.promise
+    }
+    return original(request, offset)
+  }
+  const callback = app.request('/api/callback?state=' + state + '&code=alice', { headers: { cookie }, redirect: 'manual' })
+  await exchanging.promise
+  const logout = jsonPost({}, cookie)
+  logout.headers['X-Reader'] = alice.readerId
+  const signedOut = await app.request('/api/logout', logout)
+  resume.resolve()
+  assert.equal(signedOut.status, 200)
+  assert.equal((await callback).headers.get('location'), '/#auth-error')
+  assert.equal((await app.db.prepare('SELECT count(*) n FROM sessions').first('n')), 0)
+})
+
+test('parallel sync requests share the refreshed credential', async t => {
+  const app = await setup(t)
+  const reader = await login(app)
+  await app.advance(360_000)
+  const original = app.auth.handle
+  let refreshes = 0
+  app.auth.handle = async (request, offset) => {
+    if (request.url.endsWith('/authenticate')) {
+      if (++refreshes > 1) return Response.json({ error: 'invalid_grant' }, { status: 400 })
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    return original(request, offset)
+  }
+  const responses = await Promise.all([reader.get('/api/theme'), reader.get('/api/library')])
+  assert.deepEqual(responses.map(r => r.status), [200, 200])
+  assert.equal(refreshes, 1)
+})

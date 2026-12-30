@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Cloud } from 'lucide-react'
 import { api, ApiError, messageFor, previewAccount, setPreviewAccount } from './api'
-import { canSync, isLocal, signIn } from './session'
+import { canSync, finishSignOut, isLocal, signIn } from './session'
 import { articleName } from './ArticleActions'
 import { disconnect, excerpt, preview, transfer, type Choices, type Preview } from './transfer'
 
@@ -30,7 +30,15 @@ function Connect({ refresh }: Props) {
 
   function cancel() {
     closed.current = true
-    if (previewAccount() && isLocal()) void api('logout', {}, true).catch(() => {})
+    const preview = previewAccount()
+    if (preview && isLocal()) {
+      try {
+        localStorage.setItem('pendingLogout', preview.readerId)
+        void finishSignOut()
+      } catch {
+        void api('logout', {}, true).catch(() => {})
+      }
+    }
     setPreviewAccount()
     setOpen(false)
     setSummary(undefined)

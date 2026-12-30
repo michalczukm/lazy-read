@@ -17,8 +17,8 @@ export async function beginLogin({ request }, readerId) {
   assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256')
   const cookie = start.headers.get('set-cookie').split(';')[0]
   const state = authorize.searchParams.get('state')
-  return (code = 'alice', browser = cookie) => request('/api/callback?' + new URLSearchParams({ code, state }), {
-    headers: { cookie: browser }, redirect: 'manual',
+  return (code = 'alice', browser = cookie, previous = '') => request('/api/callback?' + new URLSearchParams({ code, state }), {
+    headers: { cookie: [browser, previous].filter(Boolean).join('; ') }, redirect: 'manual',
   })
 }
 

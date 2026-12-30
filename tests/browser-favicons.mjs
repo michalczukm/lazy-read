@@ -35,10 +35,9 @@ async function remove(title) {
 }
 
 try {
-  await app.seedLegacy('https://publisher.test/first', 'First story')
-  await app.seedLegacy('https://publisher.test/second', 'Second story')
   await browser('--args', '--host-resolver-rules=MAP publisher.test ~NOTFOUND', 'open', app.url)
   await browser('set', 'viewport', '320', '720')
+  await signIn()
   await evaluate(`(() => {
     window.start = Date.now()
     const send = window.fetch
@@ -48,7 +47,9 @@ try {
       return send(...args)
     }
   })()`)
-  await signIn()
+  await app.seedLegacy('https://publisher.test/first', 'First story')
+  await app.seedLegacy('https://publisher.test/second', 'Second story')
+  await evaluate("window.dispatchEvent(new Event('online'))")
   await browser('wait', '--fn', 'window.attempts >= 1')
   assert.equal(await cacheStatus(), 204)
   assert.equal(await evaluate('window.attempts'), 1)

@@ -33,8 +33,7 @@ export function finishSignOut() {
   if (!navigator.onLine || (session() !== 'logout' && !localStorage.getItem('pendingLogout'))) return
   revoking ??= api('logout', {}, true)
     .catch(error => {
-      if (!(error instanceof ApiError && error.status === 401)) return false
-      return true
+      return error instanceof ApiError && error.status === 401
     })
     .then(done => {
       if (!done) return false

@@ -51,7 +51,7 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
                         env.READER_OAUTH.list = env.READER_OAUTH.delete = unavailable;
                       }
                       const url = new URL(request.url);
-                      if (!${browser} || url.hostname !== "127.0.0.1") return app.fetch(request, env, ctx);
+                      if (!${browser} || !["127.0.0.1", "localhost"].includes(url.hostname)) return app.fetch(request, env, ctx);
                       env = { ...env, APP_ORIGIN: url.origin };
                       const response = await app.fetch(request, env, ctx);
                       if (url.pathname !== "/api/login" || !response.ok) return response;

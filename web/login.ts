@@ -1,6 +1,6 @@
 import { account, api, ApiError, messageFor, session, setPreviewAccount, type Account } from './api'
 import { cloudSession, updateLibrary } from './offline'
-import { isLocal, legacyCloud, locked } from './session'
+import { finishSignOut, isLocal, legacyCloud, locked } from './session'
 
 export async function finishLogin() {
   const result = location.hash
@@ -16,13 +16,20 @@ export async function finishLogin() {
   try {
     const reader = await api<Account & { expiresAt: number }>('session')
     if (started !== session()) return
+    const current = account()
+    if (current && current.readerId !== reader.readerId) {
+      localStorage.setItem('pendingLogout', reader.readerId)
+      await finishSignOut()
+      return mismatch
+    }
     if (isLocal()) {
       setPreviewAccount(reader)
       return
     }
     await updateLibrary(library => {
-      if (started !== session() || (locked() ? library.articles.length || library.outbox.length :
-        account()?.readerId !== reader.readerId)) throw new ApiError(mismatch, 401)
+      if (started !== session() || (locked() && (library.articles.length || library.outbox.length))) {
+        throw new ApiError(mismatch, 401)
+      }
       library.expiresAt = reader.expiresAt
     }, cloudSession(reader))
   } catch (error) {
