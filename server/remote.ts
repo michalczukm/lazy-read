@@ -47,6 +47,8 @@ async function netflixArticle(url: URL, maxBytes: number, signal: AbortSignal): 
   const feed = await fetchRemote(feedUrl, ["text/xml", "application/rss+xml", "application/xml"], maxBytes, signal);
   if (feed.url !== feedUrl) throw new Error("Unexpected feed URL");
   const xml = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(feed.bytes);
+  // Linkedom closes a truncated feed mid-article and exposes the fragment as a complete entry.
+  if (!xml.trimEnd().endsWith("</rss>")) throw new Error("Incomplete feed");
   const document = new DOMParser().parseFromString(xml, "text/xml");
   for (const item of document.querySelectorAll("channel > item")) {
     // Medium appends a different source query to each RSS link.

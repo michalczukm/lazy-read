@@ -152,6 +152,18 @@ test('a blocked Netflix TechBlog article can use its own full entry in the publi
   assert.equal((await prepared(owner, missing)).status, 'failed')
 })
 
+test('a Netflix feed cut off mid-article leaves the link retryable', async t => {
+  const articleUrl = 'https://netflixtechblog.com/agent-isolation-c8f6e4c505e7'
+  const partial = `<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><item>
+    <link>${articleUrl}</link><title>Agents</title><content:encoded><![CDATA[<p>First paragraph only.</p>`
+  const app = await setup(t, publisher(url => url.pathname === '/feed'
+    ? new Response(partial, { headers: { 'content-type': 'text/xml' } })
+    : new Response(null, { status: 403 })))
+  const owner = await login(app)
+  await owner.post('/api/articles', { url: articleUrl })
+  assert.equal((await prepared(owner, articleUrl)).status, 'failed')
+})
+
 test('access prompts, unsupported responses and oversized pages leave a recoverable original', async t => {
   const sources = {
     forbidden: () => new Response(technical, { status: 403 }),
