@@ -125,6 +125,33 @@ test('only public destinations receive requests, with no reader credentials, inc
   assert.ok(requests.every(item => item.cookie === null && item.auth === null))
 })
 
+test('a blocked Netflix TechBlog post can use its own full entry in the public feed', async t => {
+  const post = 'https://netflixtechblog.com/agent-isolation-c8f6e4c505e7'
+  const requests = []
+  const app = await setup(t, publisher(url => {
+    requests.push(url.href)
+    if (url.pathname !== '/feed') return new Response(null, { status: 403 })
+    return new Response(`<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+      <item><link>https://other.test/agent-isolation-c8f6e4c505e7</link>
+        <title>Other site</title><content:encoded><![CDATA[<p>Wrong article</p>]]></content:encoded></item>
+      <item><link>${post}?source=rss----123</link><title><![CDATA[Agents & isolation]]></title>
+        <content:encoded><![CDATA[<p>How to isolate <a href="/agents">agents</a>.</p>
+        <script>injected()</script><p>The end of the article.</p>]]></content:encoded></item>
+    </channel></rss>`, { headers: { 'content-type': 'text/xml; charset=UTF-8' } })
+  }))
+  const { title, reading } = await assist(app, post)
+  assert.equal(title, 'Agents & isolation')
+  assert.match(reading.html, /How to isolate .*https:\/\/netflixtechblog\.com\/agents.*The end of the article/s)
+  assert.doesNotMatch(reading.html, /Wrong article|injected/)
+  assert.equal(reading.frameBlocked, true)
+  assert.deepEqual(requests, [post, 'https://netflixtechblog.com/feed'])
+
+  const owner = await login(app)
+  const missing = 'https://netflixtechblog.com/older-post-abcd1234abcd'
+  await owner.post('/api/articles', { url: missing })
+  assert.equal((await prepared(owner, missing)).status, 'failed')
+})
+
 test('access prompts, unsupported responses and oversized pages leave a recoverable original', async t => {
   const sources = {
     forbidden: () => new Response(technical, { status: 403 }),
