@@ -170,17 +170,21 @@ test('blocked Medium articles use the matching publication, profile or custom do
   assert.equal((await prepared(owner, missing)).status, 'failed')
 })
 
-test('a different publisher with a Medium-shaped article URL gets no feed request', async t => {
+test('only identified Medium articles request a feed and feed redirects are not followed', async t => {
   const requests = []
   const app = await setup(t, publisher(url => {
     requests.push(url.href)
+    if (url.pathname === '/feed') return Response.redirect('https://other.test/rss')
     return blockedDomain('notmedium.com')
   }))
   const owner = await login(app)
   const other = 'https://publisher.test/agent-isolation-c8f6e4c505e7'
-  await owner.post('/api/articles', { url: other })
-  assert.equal((await prepared(owner, other)).status, 'failed')
-  assert.deepEqual(requests, [other])
+  const medium = 'https://writer.medium.com/agent-isolation-c8f6e4c505e7'
+  for (const url of [other, medium]) {
+    await owner.post('/api/articles', { url })
+    assert.equal((await prepared(owner, url)).status, 'failed')
+  }
+  assert.deepEqual(requests, [other, medium, 'https://writer.medium.com/feed'])
 })
 
 test('Medium metadata needs a complete feed and a full article body', async t => {
@@ -197,10 +201,19 @@ test('Medium metadata needs a complete feed and a full article body', async t =>
   const failed = await prepared(owner, articleUrl)
   assert.equal(failed.status, 'failed')
   const retry = '/api/articles/' + failed.id + '/retry'
-  feed = start + '<description>Member preview only</description>' + finish
-  await owner.post(retry)
-  assert.equal((await prepared(owner, articleUrl)).status, 'failed')
-  feed = start + '<content:encoded><![CDATA[<p>The full article.</p>]]></content:encoded>' + finish
+  const content = text => `<content:encoded><![CDATA[<p>${text}</p>]]></content:encoded>`
+  for (const partial of [
+    content('Incomplete item') + '</rss>',
+    '<description>Member preview only</description>' + finish,
+    content('Introduction. <a href="/more">Continue reading on Medium »</a>') + finish,
+    content('Introduction. Become a member to read this story.') + finish,
+    '<item><link>https://other.test/article</link>' + content('Wrong article') + '</item>' + finish,
+  ]) {
+    feed = start + partial
+    await owner.post(retry)
+    assert.equal((await prepared(owner, articleUrl)).status, 'failed', partial)
+  }
+  feed = start + content('The full article.') + finish
   await owner.post(retry)
   const ready = await prepared(owner, articleUrl)
   assert.equal(ready.title, 'Agents')
