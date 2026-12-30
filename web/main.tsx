@@ -13,7 +13,7 @@ import {
 import { Assistance } from './Assistance'
 import { chooseTheme, detachTheme, useTheme } from './theme'
 import { useLibrary } from './useLibrary'
-import { chooseLocal, isLocal, legacyCloud, locked, session, signIn } from './session'
+import { isLocal, legacyCloud, locked, session, signIn } from './session'
 import { finishLogin } from './login'
 import { updateLibrary } from './offline'
 import { account, messageFor } from './api'
@@ -53,6 +53,17 @@ type Refresh = () => Promise<void>
 
 function Setup({ refresh }: { refresh: Refresh }) {
   const [cloud, setCloud] = useState(!!session())
+  const [error, setError] = useState('')
+
+  async function chooseLocal() {
+    try {
+      if (locked()) await updateLibrary(device => { device.expiresAt = 0 }, 'local')
+    } catch {
+      if (locked()) setError('Could not open Local. Check your device storage and try again.')
+    }
+    await refresh()
+  }
+
   if (cloud) return <SignIn back={() => setCloud(false)} />
   return (
     <main className="sign-in">
@@ -61,10 +72,7 @@ function Setup({ refresh }: { refresh: Refresh }) {
       <p>Read and save offline either way.</p>
       <div className="modes">
         <button className="lazy-button" aria-label="Local" aria-describedby="local-summary"
-          onClick={() => {
-            if (locked()) chooseLocal()
-            void refresh()
-          }}>
+          onClick={chooseLocal}>
           <Smartphone aria-hidden="true" />
           <span>Local<small id="local-summary">Only on this device. No account needed.</small></span>
         </button>
@@ -75,6 +83,7 @@ function Setup({ refresh }: { refresh: Refresh }) {
         </button>
       </div>
       <Assistance />
+      {error && <p className="lazy-error" role="alert">{error}</p>}
     </main>
   )
 }
