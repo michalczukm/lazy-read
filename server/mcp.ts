@@ -2,6 +2,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { remainingMinutes } from "./reading-time";
 import { z } from "zod";
 import { saveArticle } from "./articles";
+import type { LibraryEnv } from "./session";
 import { priorities, priorityJoin, setPriorities } from "./priorities";
 
 export const requiredScopes = ["queue:read", "articles:save"];
@@ -22,7 +23,7 @@ function metadata({ title, url }: { title: string, url: string }) {
   return { title: clean, source: new URL(url).hostname };
 }
 
-async function suggestions(db: D1Database, origin: string, limit: number, maxMinutes?: number) {
+async function suggestions({ DB: db, readerId }: LibraryEnv, origin: string, limit: number, maxMinutes?: number) {
   const articles = [];
   for (let offset = 0; ; offset += 10) {
     // Older positions have no estimate. Page the fallback so reader bodies stay bounded.
@@ -30,10 +31,10 @@ async function suggestions(db: D1Database, origin: string, limit: number, maxMin
       SELECT id, url, substr(title, 1, 160) AS title, coalesce(remainingMinutes, minutes) AS estimate, paragraph,
         CASE WHEN paragraph > 0 AND remainingMinutes IS NULL THEN json_extract(reader, '$.html') END AS html
       FROM articles ${priorityJoin}
-      WHERE archived = 0 AND status = 'ready'
-        AND (?1 IS NULL OR estimate <= ?1 OR (paragraph > 0 AND remainingMinutes IS NULL))
-      ORDER BY upNext IS NULL, upNext, position DESC, articles.rowid DESC LIMIT 10 OFFSET ?2
-    `).bind(maxMinutes ?? null, offset).all<{
+      WHERE articles.readerId = ?1 AND archived = 0 AND status = 'ready'
+        AND (?2 IS NULL OR estimate <= ?2 OR (paragraph > 0 AND remainingMinutes IS NULL))
+      ORDER BY upNext IS NULL, upNext, position DESC, articles.rowid DESC LIMIT 10 OFFSET ?3
+    `).bind(readerId, maxMinutes ?? null, offset).all<{
       id: string, url: string, title: string, estimate: number, paragraph: number, html: string | null,
     }>();
     for (const item of results) {
@@ -50,11 +51,12 @@ function failure(text = "The library is unavailable. Try again.") {
   return { isError: true, content: [{ type: "text" as const, text }] };
 }
 
-export type McpClient = { clientId: string; redirectOrigin: string; edit: boolean };
+export type McpClient = { readerId: string; clientId: string; redirectOrigin: string; edit: boolean };
 
 export async function handleMcp(
-  request: Request, env: Env, ctx: ExecutionContext, { clientId, redirectOrigin, edit }: McpClient,
+  request: Request, bindings: Env, ctx: ExecutionContext, { readerId, clientId, redirectOrigin, edit }: McpClient,
 ): Promise<Response> {
+  const env = { ...bindings, readerId };
   const { origin } = new URL(request.url);
   const from = request.headers.get("Origin");
   const client = URL.parse(clientId);
@@ -94,7 +96,7 @@ export async function handleMcp(
       outputSchema: z.strictObject({ articles: z.array(article) }),
     }, async ({ limit = 5, maxMinutes }) => {
       try {
-        const articles = await suggestions(env.DB, origin, limit, maxMinutes);
+        const articles = await suggestions(env, origin, limit, maxMinutes);
         const structuredContent = { articles };
         return {
           content: [{ type: "text", text: JSON.stringify(structuredContent) }],
@@ -105,13 +107,13 @@ export async function handleMcp(
       }
     });
 
-    if (edit) registerPriorityTools(server, env.DB);
+    if (edit) registerPriorityTools(server, env);
     return server;
   }, { maxRequestBodySize: 16 * 1024, maxSubscriptions: 0 });
   return handler.fetch(request);
 }
 
-function registerPriorityTools(server: McpServer, db: D1Database) {
+function registerPriorityTools(server: McpServer, env: LibraryEnv) {
   const securitySchemes = [{ type: "oauth2", scopes: [...requiredScopes, editScope] }];
   const version = z.int().nonnegative();
   const ids = z.array(z.uuid());
@@ -129,11 +131,11 @@ function registerPriorityTools(server: McpServer, db: D1Database) {
     }),
   }, async ({ offset = 0 }) => {
     try {
-      const current = await priorities(db);
-      const { results } = await db.prepare(`
-        SELECT id, url, substr(title, 1, 160) AS title FROM articles WHERE archived = 0
+      const current = await priorities(env);
+      const { results } = await env.DB.prepare(`
+        SELECT id, url, substr(title, 1, 160) AS title FROM articles WHERE readerId = ? AND archived = 0
         ORDER BY position DESC, rowid DESC LIMIT 51 OFFSET ?
-      `).bind(offset).all<{ id: string, url: string, title: string }>();
+      `).bind(env.readerId, offset).all<{ id: string, url: string, title: string }>();
       const structuredContent = {
         ...current,
         articles: results.slice(0, 50).map(item => ({ id: item.id, ...metadata(item) })),
@@ -154,7 +156,7 @@ function registerPriorityTools(server: McpServer, db: D1Database) {
     inputSchema: z.strictObject({ version, ids }),
   }, async ({ version, ids }) => {
     try {
-      if (!await setPriorities(db, ids, version)) {
+      if (!await setPriorities(env, ids, version)) {
         return failure("Order changed or IDs are invalid. Read get_up_next and confirm the edits before retrying.");
       }
       return { content: [{ type: "text", text: "Up next updated." }] };

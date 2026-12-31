@@ -1,13 +1,16 @@
-export const unseen = "NOT EXISTS (SELECT 1 FROM syncReceipts WHERE opId = ?)";
+import type { LibraryEnv } from "./session";
 
-export function receipt(db: D1Database, opId: string, id: string, normalizedUrl?: string) {
+export const unseen = "NOT EXISTS (SELECT 1 FROM syncReceipts WHERE readerId = ?1 AND opId = ?)";
+
+export function receipt({ DB: db, readerId }: LibraryEnv, opId: string, id: string, normalizedUrl?: string) {
   return [
     db.prepare(`
-      INSERT OR IGNORE INTO syncReceipts (opId, id)
-      VALUES (?1, coalesce((
-        SELECT id FROM articles WHERE normalizedUrl = ?2 AND ?3 NOT IN (SELECT id FROM retiredArticles)
-      ), ?3))
-    `).bind(opId, normalizedUrl ?? null, id),
-    db.prepare("SELECT id FROM syncReceipts WHERE opId = ?").bind(opId),
+      INSERT OR IGNORE INTO syncReceipts (readerId, opId, id)
+      VALUES (?1, ?2, coalesce((
+        SELECT id FROM articles WHERE readerId = ?1 AND normalizedUrl = ?3
+          AND NOT EXISTS (SELECT 1 FROM retiredArticles WHERE readerId = ?1 AND id = ?4)
+      ), ?4))
+    `).bind(readerId, opId, normalizedUrl ?? null, id),
+    db.prepare("SELECT id FROM syncReceipts WHERE readerId = ? AND opId = ?").bind(readerId, opId),
   ];
 }

@@ -18,7 +18,7 @@ try {
   }
   await browser('open', app.url)
   await browser('set', 'viewport', '320', '720')
-  await signIn(app.password)
+  await signIn()
   await order('newer', 'older')
   assert.equal(await browser('get', 'text', 'h1'), 'Inbox')
   assert.match(await browser('snapshot', '-i'), /Actions for example.org\/older/)

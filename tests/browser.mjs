@@ -22,7 +22,7 @@ try {
 
   await browser('wait', '[aria-label=Cloud]')
   await click('Cloud')
-  await browser('wait', 'input[type=password]')
+  await browser('wait', '.sign-in form')
   await browser('press', 'Tab')
   assert.ok(
     await evaluate(
@@ -30,10 +30,12 @@ try {
     ),
   )
   await click('Dark mode')
-  await browser('find', 'label', 'Password', 'fill', 'incorrect')
-  await browser('press', 'Enter')
+  app.auth.unverified = true
+  await click('Sign in')
   await browser('wait', '[role="alert"]')
-  await signIn(app.password)
+  assert.match(await browser('get', 'text', '[role="alert"]'), /Sign-in failed/)
+  app.auth.unverified = false
+  await signIn()
   assert.match(await browser('get', 'text', 'main'), /empty/i)
   await save('http://127.0.0.1/private')
   await browser('wait', '[role="alert"]')
@@ -68,11 +70,11 @@ try {
   )
 
   await click('Sign out')
-  await browser('wait', 'input[type=password]')
+  await browser('wait', '.sign-in form')
   await browser('reload')
-  await browser('wait', 'input[type=password]')
+  await browser('wait', '.sign-in form')
   assert.doesNotMatch(await browser('get', 'text', 'body'), /example\.com/)
-  await signIn(app.password)
+  await signIn()
   await browser('wait', 'a[href="' + second + '"]')
   await app.failSaves()
   const failed = 'https://example.com/failed'
@@ -89,7 +91,7 @@ try {
   await browser('wait', '--fn', 'document.body.innerText.includes("Sync paused")')
   assert.equal(await browser('get', 'count', 'a[href="' + failed + '"]'), '1')
   await click('Sign in again')
-  await browser('wait', 'input[type=password]')
+  await browser('wait', '.sign-in form')
   console.log('Private Inbox and interrupted Cloud save passed.')
 } finally {
   await browser('close')

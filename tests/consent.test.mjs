@@ -5,19 +5,14 @@ import { login } from "./client.mjs";
 import { setup } from "./harness.mjs";
 import { authorization, connections, consent, register, withChatGPT } from "./oauth.mjs";
 
-test("the password field identifies the error only after a failed approval", async t => {
+test("consent names the signed-in Cloud account without asking for credentials", async t => {
   const app = await setup(t, withChatGPT());
-  const { html, decide } = await consent(app);
-  const field = "input[type=password]";
-  assert.ok(!parseHTML(html).document.querySelector(field).hasAttribute("aria-invalid"));
-
-  const response = await decide({ decision: "approve", password: "wrong" });
-  const { document } = parseHTML(await response.text());
-  const password = document.querySelector(field);
-  assert.equal(password.getAttribute("aria-invalid"), "true");
-  const error = document.getElementById(password.getAttribute("aria-describedby"));
-  assert.equal(error.getAttribute("role"), "alert");
-  assert.match(error.textContent, /incorrect password/i);
+  const reader = await login(app, "bob");
+  const { html } = await consent(app, {}, reader);
+  const { document } = parseHTML(html);
+  assert.ok(document.body.textContent.includes(reader.email));
+  assert.equal(document.querySelector('input[type="password"], input[name="readerId"]'), null);
+  assert.ok(!html.includes(reader.cookie));
 });
 
 test("the consent page uses the library wordmark and allows only local fonts", async t => {
@@ -56,7 +51,7 @@ test("consent identifies the verified domain and return origin without trusting 
   assert.equal(document.querySelector("img, script, iframe, a"), null);
 });
 
-test("a metadata change during consent cannot rename the client on retry or in Settings", async t => {
+test("a metadata change during consent cannot rename the client in Settings", async t => {
   const client_id = "https://notes.test/client.json";
   const redirect_uri = "https://notes.test/callback";
   let name = "Notes\u202e";
@@ -68,13 +63,7 @@ test("a metadata change during consent cannot rename the client on retry or in S
   assert.equal(parseHTML(html).document.querySelector("h1 bdi").textContent, "Notes");
 
   name = "Renamed";
-  const retry = await decide({ decision: "approve", password: "wrong" });
-  assert.equal(retry.status, 401);
-  const { document } = parseHTML(await retry.text());
-  assert.equal(document.querySelector("h1 bdi").textContent, "Notes");
-  const handle = document.querySelector("[name=handle]").value;
-  const cookie = retry.headers.get("set-cookie").split(";")[0];
-  const approved = await decide({ handle, decision: "approve", password: app.password }, { cookie });
+  const approved = await decide({ decision: "approve" });
   assert.equal(approved.status, 302);
   const [pending] = await connections(owner);
   assert.equal(pending.name, "Notes");
@@ -115,7 +104,7 @@ test("IPv6 loopback callbacks receive approval and denial under a self-only form
   for (const decision of ["deny", "approve"]) {
     const { headers, decide } = await consent(app, { ...client, state });
     assert.match(headers.get("content-security-policy"), /form-action 'self'(?:;|$)/);
-    const response = await decide({ decision, password: app.password });
+    const response = await decide({ decision });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("referrer-policy"), "no-referrer");
     assert.match(response.headers.get("cache-control"), /no-store/);

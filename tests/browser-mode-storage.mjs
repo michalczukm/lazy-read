@@ -20,8 +20,7 @@ async function failWrite(key) {
 async function preview() {
   await click('Settings')
   await click('Enable cloud sync')
-  await browser('find', 'label', 'Password', 'fill', app.password)
-  await click('Preview transfer')
+  await click('Sign in to preview')
   await see('Transfer and sync')
 }
 
@@ -47,6 +46,22 @@ try {
   await preview()
   await click('Transfer and sync')
   await see('Cloud library')
+  await click('Close settings')
+  await browser('set', 'offline', 'on')
+  await see('Changes will sync')
+  await failWrite('pendingLogout')
+  await evaluate('window.confirm = () => true')
+  await click('Sign out')
+  await see('Could not clear this device')
+  assert.ok(await evaluate(`new Promise(resolve => {
+    const open = indexedDB.open('lazy-read')
+    open.onsuccess = () => {
+      const library = open.result.transaction('library').objectStore('library').get('owner')
+      library.onsuccess = () => resolve(library.result?.articles.length > 0)
+    }
+  })`), 'the library survived a failed sign-out')
+  await browser('set', 'offline', 'off')
+  await click('Settings')
   await click('Stop syncing on this device')
   await failWrite('session')
   await click('Keep local copy')

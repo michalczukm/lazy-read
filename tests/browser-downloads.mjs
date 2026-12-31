@@ -18,7 +18,7 @@ try {
   }
   await add('Cached')
   await browser('open', app.url)
-  await signIn(app.password)
+  await signIn()
   await see('Available offline')
   const slow = await app.seedLegacy('https://publisher.test/Slow', 'Slow')
   await add('Quick')

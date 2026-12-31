@@ -6,17 +6,17 @@ import {
   Cloud,
   Smartphone,
   BookOpen,
-  Eye,
-  EyeOff,
   LogOut,
   Moon,
   Sun,
 } from 'lucide-react'
 import { Assistance } from './Assistance'
-import { chooseTheme, useTheme } from './theme'
+import { chooseTheme, detachTheme, useTheme } from './theme'
 import { useLibrary } from './useLibrary'
-import { chooseLocal, isLocal, locked, session, signIn } from './session'
-import { messageFor } from './api'
+import { isLocal, legacyCloud, locked, session, signIn } from './session'
+import { finishLogin } from './login'
+import { updateLibrary } from './offline'
+import { account, messageFor } from './api'
 import { Queue } from './Queue'
 import { Settings } from './Settings'
 import { Landscape } from './Landscape'
@@ -53,7 +53,18 @@ type Refresh = () => Promise<void>
 
 function Setup({ refresh }: { refresh: Refresh }) {
   const [cloud, setCloud] = useState(!!session())
-  if (cloud) return <SignIn refresh={refresh} back={() => setCloud(false)} />
+  const [error, setError] = useState('')
+
+  async function chooseLocal() {
+    try {
+      if (locked()) await updateLibrary(device => { device.expiresAt = 0 }, 'local')
+    } catch {
+      if (locked()) setError('Could not open Local. Check your device storage and try again.')
+    }
+    await refresh()
+  }
+
+  if (cloud) return <SignIn back={() => setCloud(false)} />
   return (
     <main className="sign-in">
       <Landscape />
@@ -61,10 +72,7 @@ function Setup({ refresh }: { refresh: Refresh }) {
       <p>Read and save offline either way.</p>
       <div className="modes">
         <button className="lazy-button" aria-label="Local" aria-describedby="local-summary"
-          onClick={() => {
-            if (locked()) chooseLocal()
-            void refresh()
-          }}>
+          onClick={chooseLocal}>
           <Smartphone aria-hidden="true" />
           <span>Local<small id="local-summary">Only on this device. No account needed.</small></span>
         </button>
@@ -75,24 +83,21 @@ function Setup({ refresh }: { refresh: Refresh }) {
         </button>
       </div>
       <Assistance />
+      {error && <p className="lazy-error" role="alert">{error}</p>}
     </main>
   )
 }
 
-function SignIn({ refresh, back }: { refresh: Refresh, back: () => void }) {
+function SignIn({ back }: { back: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [visible, setVisible] = useState(false)
-  const Icon = visible ? EyeOff : Eye
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent) {
     event.preventDefault()
-    const password = new FormData(event.currentTarget).get('password')
     setError('')
     setBusy(true)
     try {
-      await signIn(password)
-      await refresh()
+      await signIn()
     } catch (error) {
       setError(messageFor(error))
     } finally {
@@ -103,41 +108,13 @@ function SignIn({ refresh, back }: { refresh: Refresh, back: () => void }) {
   return (
     <main className="sign-in">
       <Landscape />
-      <h1>Welcome back</h1>
-      <p>{navigator.onLine ? 'Sign in to your Cloud library.' : 'Connect to the internet to sign in.'}</p>
+      <h1>{account() ? 'Resume syncing' : 'Open your Cloud library'}</h1>
+      <p>{account() ? <>Sign in as <bdi>{account()?.email}</bdi> to sync your changes.</>
+        : 'Use Google or your email and password on the WorkOS sign-in page.'}</p>
       <form className="lazy-field-group" onSubmit={submit}>
-        <label className="lazy-label" htmlFor="password">
-          Password
-        </label>
-        <div className="field">
-          <input
-            required
-            className="lazy-field"
-            type={visible ? 'text' : 'password'}
-            id="password"
-            name="password"
-            autoComplete="current-password"
-            aria-invalid={!!error}
-            aria-describedby={error ? 'login-error' : undefined}
-            onChange={() => setError('')}
-          />
-          <button
-            type="button"
-            className="lazy-button lazy-button--icon"
-            aria-label={visible ? 'Hide password' : 'Show password'}
-            onClick={() => setVisible(!visible)}
-          >
-            <Icon aria-hidden="true" />
-          </button>
-        </div>
-        {error && (
-          <p id="login-error" className="lazy-error" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <p className="lazy-error" role="alert">{error}</p>}
         <button className="lazy-button lazy-button--primary" disabled={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}{' '}
-          <ArrowRight size={20} aria-hidden="true" />
+          {busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={20} aria-hidden="true" />
         </button>
         <button type="button" className="lazy-button lazy-button--text" disabled={busy} onClick={back}>Back</button>
       </form>
@@ -145,15 +122,27 @@ function SignIn({ refresh, back }: { refresh: Refresh, back: () => void }) {
   )
 }
 
-function App() {
+function App({ loginError }: { loginError?: string }) {
   const appearance = useAppearance()
   const [renew, setRenew] = useState(false)
+  const [notice, setNotice] = useState(loginError)
   const { library, error, offline, paused, copies, refresh, signOut } = useLibrary()
 
-  if (paused && renew) return <SignIn refresh={async () => {
-    await refresh()
-    setRenew(false)
-  }} back={() => setRenew(false)} />
+  async function keepLocal() {
+    try {
+      await updateLibrary(device => {
+        if (!legacyCloud()) throw new DOMException('Session changed.', 'AbortError')
+        device.expiresAt = 0
+        device.outbox = []
+      }, 'local')
+      detachTheme()
+      await refresh()
+    } catch (error) {
+      setNotice(messageFor(error))
+    }
+  }
+
+  if (paused && renew) return <SignIn back={() => setRenew(false)} />
 
   return (
     <>
@@ -176,7 +165,16 @@ function App() {
           )}
         </div>
       </header>
-      {paused && (
+      {notice && <div role="alert" className="alert">
+        <p>{notice}</p>
+        <button className="lazy-button" onClick={() => setNotice(undefined)}>Dismiss</button>
+      </div>}
+      {legacyCloud() ? (
+        <div role="status" className="alert">
+          <p>Cloud now uses individual accounts. Keep these articles in Local to back them up or transfer them.</p>
+          <button className="lazy-button" onClick={keepLocal}>Keep local copy</button>
+        </div>
+      ) : paused && (
         <div role="status" className="alert">
           <p>Sync paused. Your library is still available on this device.</p>
           <button className="lazy-button" onClick={() => setRenew(true)}>Sign in again</button>
@@ -209,4 +207,5 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+const root = createRoot(document.getElementById('root')!)
+void finishLogin().then(loginError => root.render(<App loginError={loginError} />))

@@ -5,7 +5,7 @@ import { serve } from './harness.mjs'
 const app = await serve()
 try {
   await browser('open', app.url)
-  await signIn(app.password)
+  await signIn()
   assert.ok(await evaluate('!!document.querySelector("button[aria-label=Settings]")'), 'Missing Settings')
   for (const width of [320, 390]) {
     await browser('set', 'viewport', String(width), width === 320 ? '568' : '844')

@@ -4,7 +4,7 @@ import tokens from "@lazy/theme/tokens.css?inline";
 import fonts from "@lazy/theme/fonts.css?inline";
 import base from "@lazy/theme/base.css?inline";
 import components from "@lazy/theme/components.css?inline";
-import { digest } from "./session";
+import { digest, session, startLogin } from "./session";
 
 export async function clientReference(clientId: string) {
   return Buffer.from(await digest(clientId), 0, 5).toString("hex");
@@ -49,15 +49,19 @@ async function describeClient(api: OAuthHelpers, auth: AuthRequest) {
   return { name, clientDomain: clientDomain ?? null, redirectOrigin: redirect.origin, redirectIsLoopback };
 }
 
-export type ConsentRequest = AuthRequest & { identity?: Awaited<ReturnType<typeof describeClient>> };
+export type ConsentRequest = AuthRequest & {
+  identity?: Awaited<ReturnType<typeof describeClient>>;
+  sessionHash?: string;
+};
 
-export async function showConsent(api: OAuthHelpers, auth: ConsentRequest, retry?: Headers) {
-  const identity = auth.identity ?? await describeClient(api, auth);
+export async function showConsent(api: OAuthHelpers, request: Request, env: Env) {
+  const auth = await api.parseAuthRequest(request);
+  const identity = await describeClient(api, auth);
+  const reader = await session(request, env);
+  if (!reader) return startLogin(request, env, "/oauth/authorize" + new URL(request.url).search);
   const { name, clientDomain, redirectOrigin, redirectIsLoopback } = identity;
-  const transaction = { ...auth, identity };
+  const transaction = { ...auth, identity, sessionHash: Buffer.from(reader.tokenHash).toString("base64url") };
   const { handle, headers } = await api.beginConsent(transaction);
-  const clearCookie = retry?.get("Set-Cookie");
-  if (clearCookie) headers.append("Set-Cookie", clearCookie);
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("Referrer-Policy", "strict-origin");
   headers.set("Content-Security-Policy",
@@ -76,10 +80,9 @@ export async function showConsent(api: OAuthHelpers, auth: ConsentRequest, retry
   ${components}
   main { margin: auto; padding: 6vh 1.25rem; max-width: 32rem; overflow-wrap: anywhere }
   .lazy-wordmark { font-size: 1.65rem }
-  .lazy-heading, form { margin-top: 1.25rem }
-  .lazy-heading, .lazy-field-group { margin-bottom: 1rem }
-  p + p { margin-top: .5rem }
-  h2 { margin-top: 1.25rem }
+  .lazy-heading, .lazy-title, form { margin-top: 1.25rem }
+  .lazy-heading { margin-bottom: 1rem }
+  .lazy-theme p + p { margin-top: .5rem }
   ul { padding-left: 1.25rem }
   li { margin-block: .75rem }
   .permission { display: flex; align-items: baseline; gap: .6rem; margin-bottom: 1.25rem }
@@ -89,6 +92,7 @@ export async function showConsent(api: OAuthHelpers, auth: ConsentRequest, retry
 <body><main>
 <div class="lazy-wordmark">lazy-read<span>.</span></div>
 <h1 class="lazy-heading">Connect <bdi>${escape(name)}</bdi>?</h1>
+<p>Cloud account <strong><bdi>${escape(reader.email)}</bdi></strong></p>
 ${clientDomain
   ? `<p>Verified client domain <strong>${escape(clientDomain)}</strong></p>`
   : "<p><strong>Unverified name.</strong> This client chose its own name.</p>"}
@@ -101,7 +105,7 @@ ${redirectIsLoopback ? "<p><strong>Local app.</strong> Any app on this device co
 <li>Save public links and return saved articles from Archive to Inbox. <code>articles:save</code></li>
 ${offline ? "<li>Stay connected between visits. <code>offline_access</code></li>" : ""}
 </ul>
-<p>Approving replaces any previous connection for this client only. You can revoke access in Settings. Your password stays with lazy-read.</p>
+<p>Approving replaces your previous connection for this client. Signing out leaves it connected. You can revoke access in Settings.</p>
 <form action="/oauth/authorize" method="post">
 <input type="hidden" name="handle" value="${escape(handle)}">
 <div class="permission">
@@ -109,17 +113,11 @@ ${offline ? "<li>Stay connected between visits. <code>offline_access</code></li>
 <label for="priorities">Also allow this client to add, remove and reorder items in Up next when I ask.
 This keeps the articles in Inbox. <code>priorities:write</code></label>
 </div>
-<div class="lazy-field-group">
-<label class="lazy-label" for="password">Owner password</label>
-<input class="lazy-field" type="password" id="password" name="password" autocomplete="current-password" required
-  ${retry ? 'aria-invalid="true" aria-describedby="password-error"' : ""}>
-${retry ? '<p class="lazy-error" role="alert" id="password-error">Incorrect password. Try again.</p>' : ""}
-</div>
 <div class="lazy-choices">
 <button class="lazy-button lazy-button--primary" name="decision" value="approve">Allow access</button>
-<button class="lazy-button" name="decision" value="deny" formnovalidate>Cancel</button>
+<button class="lazy-button" name="decision" value="deny">Cancel</button>
 </div>
 </form>
 </main></body></html>`;
-  return new Response(html, { headers, status: retry ? 401 : 200 });
+  return new Response(html, { headers });
 }

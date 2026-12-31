@@ -13,7 +13,7 @@ const url = 'https://publisher.test/reading'
 try {
   await browser('open', app.url)
   await browser('set', 'viewport', '320', '720')
-  await signIn(app.password)
+  await signIn()
   await save(url)
   await browser('wait', 'a[href="' + url + '"]')
   await see('Retry')

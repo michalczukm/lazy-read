@@ -34,7 +34,7 @@ try {
 
   await browser('open', app.url)
   await browser('set', 'viewport', '375', '650')
-  await signIn(app.password)
+  await signIn()
   await see('Seasons in the valley')
   await see('Available offline')
   await click('Archive')

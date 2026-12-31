@@ -32,7 +32,7 @@ try {
   }
   await browser('open', app.url)
   await browser('set', 'viewport', '320', '720')
-  await signIn(app.password)
+  await signIn()
   const inbox = ['Hiking in winter', 'A weekend in Łódź', 'Reeding']
   await browser('wait', '--fn', `Array.from(document.querySelectorAll("main li"))
     .filter(row => row.innerText.includes("Available offline")).length === ${inbox.length}`)

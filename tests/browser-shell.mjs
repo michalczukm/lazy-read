@@ -31,6 +31,9 @@ try {
   await browser('wait', 'input[type=url]:enabled')
   await browser('reload')
   await browser('wait', 'input[type=url]:enabled')
+  // Chromium can reset navigator.onLine on reload despite network emulation.
+  await browser('set', 'offline', 'on')
+  await browser('wait', '--fn', '!navigator.onLine')
   assert.doesNotMatch(await browser('get', 'text', 'body'), /Sign out|Password/)
   await evaluate(`(() => {
     const send = window.fetch

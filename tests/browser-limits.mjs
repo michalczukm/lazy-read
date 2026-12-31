@@ -9,7 +9,7 @@ const app = await serve(publisher(illustration))
 try {
   const owner = await login(app)
   await browser('open', app.url)
-  await signIn(app.password)
+  await signIn()
   await browser('set', 'offline', 'on')
   await save('https://publisher.test/' + 'ą'.repeat(1700))
   await see('Enter one public HTTPS article URL.')

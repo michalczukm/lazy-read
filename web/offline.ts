@@ -3,7 +3,7 @@ import type { Article, Edit, Library, Progress, Reading } from '../shared'
 import type { Change } from './library'
 import { canSync, isLocal, locked, session } from './session'
 import { deviceId, forgetPositions, localProgress, pendingProgress } from './progress'
-import { api, ApiError, request } from './api'
+import { account, api, ApiError, request, type Account } from './api'
 import { acquireIcon, needsImages } from './import'
 
 export type Undo = {
@@ -15,7 +15,7 @@ export type Undo = {
   before?: string | null
   upNext: number | null
 }
-export type DeviceLibrary = Library & { revision?: number, outbox: (Change & { opId: string })[], undo?: Undo[] }
+export type DeviceLibrary = Library & { readerId?: string, revision?: number, outbox: (Change & { opId: string })[], undo?: Undo[] }
 export type Copy = { reading: Reading, images: Record<string, Blob>, missingImages?: boolean }
 type StoredCopy = Copy & { contentVersion?: number }
 export type Snapshot = { articles: Article[], copies: Record<string, Copy> }
@@ -26,8 +26,13 @@ interface Device extends DBSchema {
   copies: { key: string, value: StoredCopy }
 }
 
-const storage = openDB<Device>('lazy-read', 1, {
-  upgrade(db) {
+// Version 1 tabs can write unowned edits into the same outbox. Wait for them to close.
+const storage = openDB<Device>('lazy-read', 2, {
+  blocked() {
+    window.dispatchEvent(new Event('libraryblocked'))
+  },
+  upgrade(db, previous) {
+    if (previous) return
     db.createObjectStore('library')
     db.createObjectStore('copies')
   },
@@ -85,7 +90,9 @@ export async function siteIcon(origin: string, offline: boolean, declared?: Blob
 }
 
 function normalize(data?: DeviceLibrary): DeviceLibrary {
-  const library = data ?? { articles: [], expiresAt: 0, outbox: [] }
+  const readerId = account()?.readerId
+  if (data && data.readerId !== readerId) throw new ApiError('Sign in to the account that owns this device library.', 401)
+  const library = data ?? { articles: [], expiresAt: 0, outbox: [], readerId }
   library.outbox ??= []
   library.undo = library.undo?.filter(item => item.action === 'delete' || item.until > Date.now())
   for (const article of library.articles) article.upNext ??= null
@@ -111,17 +118,21 @@ export async function updateLibrary(
   const tx = (await storage).transaction(['library', 'copies'], 'readwrite')
   const store = tx.objectStore('library')
   const current = normalize(await store.get('owner'))
-  if (locked() || opened !== session()) throw new DOMException('Session changed.', 'AbortError')
+  if ((locked() && !nextSession) || opened !== session()) throw new DOMException('Session changed.', 'AbortError')
   let undo: (() => void) | undefined
   try {
     await change(current, tx.objectStore('copies'))
+    if (nextSession) current.readerId = account(nextSession)?.readerId
     current.revision = (current.revision ?? 0) + 1
     await store.put(current, 'owner')
     if (nextSession) {
-      if (!opened || opened !== session()) throw new DOMException('Session changed.', 'AbortError')
+      if (opened !== session()) throw new DOMException('Session changed.', 'AbortError')
       const until = localStorage.getItem('cloudUntil')
       undo = () => {
-        if (session() === nextSession) localStorage.setItem('session', opened)
+        if (session() === nextSession) {
+          if (opened) localStorage.setItem('session', opened)
+          else localStorage.removeItem('session')
+        }
         if (until === null) localStorage.removeItem('cloudUntil')
         else localStorage.setItem('cloudUntil', until)
       }
@@ -166,15 +177,19 @@ export function matchesSnapshot(device: DeviceLibrary, expected: DeviceSnapshot)
     })
 }
 
+export function cloudSession({ readerId, email }: Account) {
+  return JSON.stringify({ readerId, email, nonce: crypto.randomUUID() })
+}
+
 export async function replaceLibrary(
-  data: Snapshot, expiresAt = 0, check?: (device: DeviceLibrary) => void,
+  data: Snapshot, cloud?: Account & { expiresAt: number }, check?: (device: DeviceLibrary) => void,
 ): Promise<void> {
   let previous: Article[] = []
   await updateLibrary((device, copies) => {
     check?.(device)
     previous = device.articles
     device.articles = data.articles
-    device.expiresAt = expiresAt
+    device.expiresAt = cloud?.expiresAt ?? 0
     device.outbox = []
     delete device.undo
     return Promise.all([
@@ -184,7 +199,7 @@ export async function replaceLibrary(
         if (copy) return copies.put({ ...copy, contentVersion }, id)
       }),
     ])
-  }, expiresAt ? crypto.randomUUID() : undefined)
+  }, cloud && cloudSession(cloud))
   forgetIcons(previous.map(article => article.url).filter(Boolean), data.articles)
   forgetPositions()
 }
@@ -196,7 +211,16 @@ export async function forgetLibrary(confirmed = false) {
   const current = normalize(await library.get('owner'))
   if (started !== session() || locked() || isLocal() || current.outbox.length || current.undo?.some(item => item.action === 'delete') || pendingProgress()) return false
   if (!confirmed && current.articles.some(a => a.url && a.status === 'ready')) return 'confirm'
-  await Promise.all([library.clear(), tx.objectStore('copies').clear(), tx.done])
+  try {
+    if (current.readerId) localStorage.setItem('pendingLogout', current.readerId)
+    localStorage.setItem('session', 'logout')
+    await Promise.all([library.clear(), tx.objectStore('copies').clear(), tx.done])
+  } catch (error) {
+    if (started && session() === 'logout') localStorage.setItem('session', started)
+    localStorage.removeItem('pendingLogout')
+    throw error
+  }
+  localStorage.removeItem('cloudUntil')
   return true
 }
 
@@ -281,25 +305,29 @@ export async function syncCopies(
 }
 
 export async function openReading(article: Article, urls: string[]): Promise<Reading & { progress: Progress, missingImages?: boolean }> {
+  const started = session()
+  const active = () => started === session() && canSync()
   let copy = await savedCopy(article)
+  let progress = article.progress
   if (!copy && article.linkOnly) {
     // Cloud may have reassigned the ID before the updated Inbox reaches the screen.
     const current = (await savedLibrary())?.articles.find(a => deviceId(a) === deviceId(article))
     if (current) copy = await savedCopy(current)
   }
-  if (copy) {
-    let html = copy.reading.html
-    for (const [path, blob] of Object.entries(copy.images)) {
-      const url = URL.createObjectURL(blob)
-      urls.push(url)
-      html = html.replaceAll(`src="${path}"`, `src="${url}"`)
-    }
-    if (!canSync()) {
-      for (const path of copy.reading.images) html = html.replaceAll(`src="${path}"`, '')
-    }
-    return { ...copy.reading, html, progress: localProgress(article), missingImages: copy.missingImages }
+  if (!copy) {
+    if (!active() || article.linkOnly) throw new ApiError('This article isn’t available on this device.', 404)
+    const { progress: remote, ...reading } = await api<Reading & { progress: Progress }>('articles/' + article.id)
+    progress = remote
+    copy = { reading, images: {} }
   }
-  if (!canSync() || article.linkOnly) throw new ApiError('This article isn’t available on this device.', 404)
-  const reading = await api<Reading & { progress: Progress }>('articles/' + article.id)
-  return { ...reading, progress: localProgress(article, reading.progress) }
+  if (active() && !article.linkOnly) await download(article.id, active, copy)
+  if (started !== session()) throw new DOMException('Session changed.', 'AbortError')
+  let html = copy.reading.html
+  for (const path of copy.reading.images) {
+    const blob = copy.images[path]
+    const url = blob && URL.createObjectURL(blob)
+    if (url) urls.push(url)
+    html = html.replaceAll(`src="${path}"`, url ? `src="${url}"` : '')
+  }
+  return { ...copy.reading, html, progress: localProgress(article, progress), missingImages: copy.missingImages }
 }

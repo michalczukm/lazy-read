@@ -93,8 +93,8 @@ h2 {
 .field input {
   min-height: var(--lazy-control-size-primary);
 }
-.sign-in input {
-  padding-right: 3.5rem;
+.sign-in bdi {
+  overflow-wrap: anywhere;
 }
 .field button {
   position: absolute;

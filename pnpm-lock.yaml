@@ -41,6 +41,9 @@ importers:
       idb:
         specifier: 8.0.4
         version: 8.0.4
+      jose:
+        specifier: 6.3.1
+        version: 6.3.1
       linkedom:
         specifier: 0.18.15
         version: 0.18.15

@@ -38,7 +38,7 @@ for (const mode of ['Cloud', 'Local']) {
     await browser('open', app.url)
     await browser('set', 'viewport', '390', '480')
     if (owner) {
-      await signIn(app.password)
+      await signIn()
     } else {
       await browser('wait', '[aria-label=Local]')
       await click('Local')

@@ -32,7 +32,7 @@ try {
   }
   await browser('open', app.url)
   await browser('set', 'viewport', '320', '640')
-  await signIn(app.password)
+  await signIn()
   await browser('wait', '[aria-label="The high road"]')
   await click('The high road')
   await browser('wait', 'article p')

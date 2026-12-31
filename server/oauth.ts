@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import {
   AuthorizationError, CimdFetchError, OAuthAuthorizationServer, OAuthResourceServer,
   OAuthError, insufficientScope,
@@ -6,7 +7,7 @@ import {
 
 import { readBody } from "./body";
 import { clientReference, type ConsentRequest, returnToClient, showConsent } from "./consent";
-import { loginLimit, validPassword } from "./session";
+import { type LibraryEnv, loginLimit, session } from "./session";
 import { editScope, handleMcp, type McpClient, requiredScopes } from "./mcp";
 
 const scopes = [...requiredScopes, "offline_access", editScope];
@@ -16,14 +17,15 @@ const accessTokenTTL = 600;
 const refreshTokenTTL = 30 * 24 * 60 * 60;
 
 // KV deletions propagate asynchronously. D1 invalidates access and refresh tokens immediately.
-function currentConnection(db: D1Database, clientId: string) {
+function currentConnection(db: D1Database, readerId: string, clientId: string) {
   return db.prepare(
-    "SELECT connection, grantId, redirectOrigin FROM mcpConnections WHERE clientId = ? AND expiresAt > ?"
-  ).bind(clientId, Date.now()).first<{ connection: string; grantId: string | null; redirectOrigin: string }>();
+    "SELECT connection, grantId, redirectOrigin FROM mcpConnections JOIN readers USING (readerId) " +
+    "WHERE readerId = ? AND clientId = ? AND expiresAt > ? AND suspended = 0"
+  ).bind(readerId, clientId, Date.now()).first<{ connection: string; grantId: string | null; redirectOrigin: string }>();
 }
 
-function authorizationServer(origin: string, issued?: (connection: string, grantId: string, ttl: number) => void) {
-  return new OAuthAuthorizationServer<Env>({
+function authorizationServer(origin: string, issued?: (readerId: string, connection: string, grantId: string, ttl: number) => void) {
+  return new OAuthAuthorizationServer<ReturnType<typeof oauthEnv>>({
     issuer: origin,
     resources: [origin + "/mcp"],
     authorizeEndpoint: "/oauth/authorize",
@@ -33,36 +35,36 @@ function authorizationServer(origin: string, issued?: (connection: string, grant
     accessTokenTTL,
     refreshTokenTTL,
     onError: () => {},
-    async tokenExchangeCallback({ env, clientId, props, scope, grantId, grantType }) {
-      const current = await currentConnection(env.DB, clientId);
+    async tokenExchangeCallback({ env, userId, clientId, props, scope, grantId, grantType }) {
+      const current = await currentConnection(env.DB, userId, clientId);
       const initial = grantType === "authorization_code";
       if (!current || props.connection !== current.connection || current.grantId !== (initial ? null : grantId)) {
         throw new OAuthError("invalid_grant", { description: "This client has been disconnected." });
       }
       const offline = scope.includes("offline_access");
-      if (initial) issued?.(props.connection, grantId, offline ? refreshTokenTTL : accessTokenTTL);
+      if (initial) issued?.(userId, props.connection, grantId, offline ? refreshTokenTTL : accessTokenTTL);
       if (!offline) return { refreshTokenTTL: 0 };
     },
   });
 }
 
-export async function listConnections(db: D1Database) {
+export async function listConnections({ DB: db, readerId }: LibraryEnv) {
   const { results } = await db.prepare(
     "SELECT connection AS id, name, clientId, clientDomain, redirectOrigin, canEditPriorities, grantId IS NULL AS pending " +
-    "FROM mcpConnections WHERE expiresAt > ? ORDER BY name, connection"
-  ).bind(Date.now()).all<{ clientId: string; pending: number; canEditPriorities: number }>();
+    "FROM mcpConnections WHERE readerId = ? AND expiresAt > ? ORDER BY name, connection"
+  ).bind(readerId, Date.now()).all<{ clientId: string; pending: number; canEditPriorities: number }>();
   const connections = await Promise.all(results.map(async ({ clientId, pending, canEditPriorities, ...row }) => ({
     ...row, reference: await clientReference(clientId), pending: !!pending, canEditPriorities: canEditPriorities ? true : undefined,
   })));
   return Response.json({ connections });
 }
 
-export async function revokeConnection(env: Env, ctx: ExecutionContext, origin: string, id: string) {
-  const grantId = await env.DB.prepare("DELETE FROM mcpConnections WHERE connection = ? RETURNING grantId")
-    .bind(id).first<string>("grantId");
+export async function revokeConnection(env: LibraryEnv, ctx: ExecutionContext, origin: string, id: string) {
+  const grantId = await env.DB.prepare("DELETE FROM mcpConnections WHERE readerId = ? AND connection = ? RETURNING grantId")
+    .bind(env.readerId, id).first<string>("grantId");
   if (grantId) {
-    const api = authorizationServer(origin).getOAuthApi(env);
-    ctx.waitUntil(api.revokeGrant(grantId, "owner").catch(() => {}));
+    const api = authorizationServer(origin).getOAuthApi(oauthEnv(env));
+    ctx.waitUntil(api.revokeGrant(grantId, env.readerId).catch(() => {}));
   }
   return Response.json({ ok: true });
 }
@@ -141,15 +143,19 @@ function oauthStore(kv: KVNamespace): KVNamespace {
   };
 }
 
+function oauthEnv(env: Env) {
+  return { ...env, OAUTH_KV: oauthStore(env.READER_OAUTH) };
+}
+
 export async function oauth(request: Request, env: Env, ctx: ExecutionContext) {
   const { pathname, origin } = new URL(request.url);
   const resource = origin + "/mcp";
-  const providerEnv = { ...env, OAUTH_KV: oauthStore(env.OAUTH_KV) };
+  const providerEnv = oauthEnv(env);
   let activation: D1PreparedStatement | undefined;
-  const issuer = authorizationServer(origin, (connection, grantId, ttl) => {
+  const issuer = authorizationServer(origin, (readerId, connection, grantId, ttl) => {
     activation = env.DB.prepare(
-      "UPDATE mcpConnections SET grantId = ?, expiresAt = ? WHERE connection = ? AND grantId IS NULL"
-    ).bind(grantId, Date.now() + ttl * 1000, connection);
+      "UPDATE mcpConnections SET grantId = ?, expiresAt = ? WHERE readerId = ? AND connection = ? AND grantId IS NULL"
+    ).bind(grantId, Date.now() + ttl * 1000, readerId, connection);
   });
   if (request.method === "POST" && (pathname === "/oauth/register" || pathname === "/oauth/token")) {
     const checked = pathname === "/oauth/register"
@@ -178,13 +184,14 @@ export async function oauth(request: Request, env: Env, ctx: ExecutionContext) {
     const mcp = new OAuthResourceServer<Env, McpClient>({
       resourceMetadata: { resource, authorization_servers: [origin] },
       requiredScopes,
-      validateToken: env => async (audience, token) => {
-        const grant = await issuer.validateToken(audience, token, env);
-        if (!grant || grant.userId !== "owner") return null;
-        const current = await currentConnection(env.DB, grant.clientId);
+      validateToken: () => async (audience, token) => {
+        const grant = await issuer.validateToken(audience, token, providerEnv);
+        if (!grant) return null;
+        const current = await currentConnection(env.DB, grant.userId, grant.clientId);
         if (!current?.grantId || grant.props.connection !== current.connection) return null;
         return { ...grant, props: {
-          clientId: grant.clientId, redirectOrigin: current.redirectOrigin, edit: grant.scope.includes(editScope),
+          readerId: grant.userId, clientId: grant.clientId, redirectOrigin: current.redirectOrigin,
+          edit: grant.scope.includes(editScope),
         } };
       },
       handler: {
@@ -199,7 +206,7 @@ export async function oauth(request: Request, env: Env, ctx: ExecutionContext) {
     return mcp.fetch(request, env, ctx);
   }
   if (pathname === "/oauth/register" || pathname === "/oauth/token" ||
-      pathname === "/.well-known/oauth-authorization-server") return issuer.fetch(request, env, ctx);
+      pathname === "/.well-known/oauth-authorization-server") return issuer.fetch(request, providerEnv, ctx);
   return new Response(null, { status: 404 });
 }
 
@@ -214,7 +221,7 @@ async function authorize(request: Request, api: OAuthHelpers, env: Env) {
     if (!validScopes(searchParams.get("scope"))) return invalid("invalid_scope");
     const limited = await discoveryLimit(request, env);
     if (limited) return limited;
-    return showConsent(api, await api.parseAuthRequest(request));
+    return showConsent(api, request, env);
   }
   if (request.method !== "POST" || request.headers.get("Origin") !== origin) {
     return new Response("Invalid request origin.", { status: 403 });
@@ -232,8 +239,9 @@ async function authorize(request: Request, api: OAuthHelpers, env: Env) {
   if (auth.issuer !== origin || !auth.identity) return invalid("invalid_target");
   const limited = await loginLimit(request, env);
   if (limited) return new Response(limited, { status: 429 });
-  if (!await validPassword(env, form.get("password"))) {
-    return showConsent(api, auth, headers);
+  const reader = await session(request, env);
+  if (!reader || auth.sessionHash !== Buffer.from(reader.tokenHash).toString("base64url")) {
+    return new Response("Your session changed. Start a new connection from your MCP client.", { status: 403, headers });
   }
   const { name, clientDomain, redirectOrigin } = auth.identity;
   const connection = crypto.randomUUID();
@@ -241,15 +249,16 @@ async function authorize(request: Request, api: OAuthHelpers, env: Env) {
   if (form.get("priorities") === "write") scope.push(editScope);
   const { redirectTo } = await api.completeAuthorization({
     request: auth,
-    userId: "owner",
+    userId: reader.readerId,
     scope,
     metadata: { connection },
     props: { connection },
     revokeExistingGrants: true,
   });
   await env.DB.prepare(
-    "INSERT OR REPLACE INTO mcpConnections (clientId, connection, name, clientDomain, redirectOrigin, expiresAt, canEditPriorities) " +
-    "VALUES (?, ?, ?, ?, ?, ?, ?)"
-  ).bind(auth.clientId, connection, name, clientDomain, redirectOrigin, Date.now() + codeTTL * 1000, scope.includes(editScope)).run();
+    "INSERT OR REPLACE INTO mcpConnections (readerId, clientId, connection, name, clientDomain, redirectOrigin, expiresAt, canEditPriorities) " +
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+  ).bind(reader.readerId, auth.clientId, connection, name, clientDomain, redirectOrigin,
+    Date.now() + codeTTL * 1000, scope.includes(editScope)).run();
   return returnToClient(redirectTo, headers);
 }

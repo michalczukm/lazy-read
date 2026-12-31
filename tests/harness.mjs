@@ -3,10 +3,10 @@ import { build } from "esbuild";
 import { Miniflare } from "miniflare";
 import cloudflare from "../cloudflare.config.ts";
 import { normalizedUrl } from "../server/url.ts";
+import { authkit } from "./authkit.mjs";
 import { diagram } from "./publisher.mjs";
 
 const { entrypoint, env, assets, ...worker } = cloudflare({ mode: "test" }).worker;
-const password = "browser-fixture";
 const { outputFiles } = await build({
   entryPoints: [entrypoint],
   format: "esm",
@@ -17,6 +17,7 @@ const { outputFiles } = await build({
 });
 
 async function start(outbound = () => new Response(null, { status: 503 }), browser = false, afterMigration = {}) {
+  const auth = authkit();
   function options(offset = 0, { failMediaDeletes = false, failOAuthKV = false } = {}) {
     const clock = offset ? `{ const now = Date.now; Date.now = () => now() + ${offset} }\n` : "";
     const contents = clock + outputFiles[0].text;
@@ -31,23 +32,34 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
             env: {
               ...env,
               DB: { type: "d1", id: env.DB.name },
-              OAUTH_KV: { type: "kv", id: "lazy-read-oauth" },
-              OWNER_PASSWORD: { type: "text", value: password },
+              READER_OAUTH: { type: "kv", id: "lazy-read-oauth" },
+              WORKOS_API_KEY: { type: "text", value: "test-secret" },
+              WORKOS_CLIENT_ID: { type: "text", value: "client_test" },
+              APP_ORIGIN: { type: "text", value: "https://reader.test" },
             },
             manifest: {
-              mainModule: failMediaDeletes || failOAuthKV ? "outage.mjs" : "index.mjs",
+              mainModule: "fixture.mjs",
               modules: {
                 "index.mjs": { type: "esm", contents },
-                "outage.mjs": {
+                "fixture.mjs": {
                   type: "esm",
                   contents: `import app from "./index.mjs";
-                    export default { fetch(request, env, ctx) {
+                    export default { async fetch(request, env, ctx) {
                       if (${failMediaDeletes}) env.MEDIA.delete = async () => { throw new Error("R2 unavailable") };
                       if (${failOAuthKV}) {
                         const unavailable = async () => { throw new Error("KV unavailable") };
-                        env.OAUTH_KV.list = env.OAUTH_KV.delete = unavailable;
+                        env.READER_OAUTH.list = env.READER_OAUTH.delete = unavailable;
                       }
-                      return app.fetch(request, env, ctx);
+                      const url = new URL(request.url);
+                      if (!${browser} || !["127.0.0.1", "localhost"].includes(url.hostname)) return app.fetch(request, env, ctx);
+                      env = { ...env, APP_ORIGIN: url.origin };
+                      const response = await app.fetch(request, env, ctx);
+                      if (url.pathname !== "/api/login" || !response.ok) return response;
+                      const authorize = new URL((await response.json()).url);
+                      const callback = new URL(authorize.searchParams.get("redirect_uri"));
+                      callback.searchParams.set("state", authorize.searchParams.get("state"));
+                      callback.searchParams.set("code", "browser");
+                      return Response.json({ url: callback.href }, { headers: response.headers });
                     } };`,
                 },
               },
@@ -60,7 +72,8 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
                 }
               : undefined,
           },
-          dev: { outboundService: { type: "fetcher", handler: outbound } },
+          dev: { outboundService: { type: "fetcher", handler: request =>
+            new URL(request.url).origin === "https://api.workos.com" ? auth.handle(request, offset) : outbound(request) } },
         },
       ],
     };
@@ -76,11 +89,15 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
       await db.batch(statements.map((statement) => db.prepare(statement)));
       await afterMigration[file]?.(db);
     }
+    const aliceId = crypto.randomUUID();
+    await db.prepare("INSERT INTO readers (readerId, workosId, email) VALUES (?, 'user_alice', 'alice@example.com')")
+      .bind(aliceId).run();
     return {
+      aliceId,
+      auth,
       url: (await mf.ready).origin,
-      password,
       db,
-      async seedLegacy(url, title = "Seasons in the valley", html = "<p>Early summer brought the first warm days to the valley.</p>") {
+      async seedLegacy(url, title = "Seasons in the valley", html = "<p>Early summer brought the first warm days to the valley.</p>", readerId = aliceId) {
         const id = crypto.randomUUID();
         const createdAt = Date.now();
         const key = `${id}/${createdAt}/0`;
@@ -89,11 +106,11 @@ async function start(outbound = () => new Response(null, { status: 503 }), brows
           html: html + `<figure><img src="${path}" alt="The valley in June"><figcaption>The first day of summer</figcaption></figure>`,
           images: [path], language: "en", byline: "Jo Smith", frameBlocked: false,
         };
-        await (await mf.getR2Bucket("MEDIA")).put(key, diagram, { httpMetadata: { contentType: "image/png" } });
+        await (await mf.getR2Bucket("MEDIA")).put(readerId + "/" + key, diagram, { httpMetadata: { contentType: "image/png" } });
         await db.prepare(`
-          INSERT INTO articles (id, url, normalizedUrl, title, createdAt, position, status, startedAt, minutes, reader)
-          VALUES (?1, ?2, ?3, ?4, ?5, ?5, 'ready', ?5, 1, ?6)
-        `).bind(id, url, normalizedUrl(new URL(url)), title, createdAt, JSON.stringify(reader)).run();
+          INSERT INTO articles (id, url, normalizedUrl, title, createdAt, position, status, startedAt, minutes, reader, readerId)
+          VALUES (?1, ?2, ?3, ?4, ?5, ?5, 'ready', ?5, 1, ?6, ?7)
+        `).bind(id, url, normalizedUrl(new URL(url)), title, createdAt, JSON.stringify(reader), readerId).run();
         const article = {
           id, url, title, createdAt, contentVersion: createdAt, archived: false, upNext: null,
           status: "ready", minutes: 1, progress: { paragraph: 0, version: 0 },

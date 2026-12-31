@@ -11,13 +11,42 @@ export function session() {
   return localStorage.getItem('session')
 }
 
+export type Account = { readerId: string, email: string }
+
+export function account(value = session()): Account | undefined {
+  if (!value?.startsWith('{')) return
+  try {
+    const { readerId, email } = JSON.parse(value)
+    if (typeof readerId === 'string' && typeof email === 'string') return { readerId, email }
+  } catch {
+    return
+  }
+}
+
+// A transfer preview belongs to this tab until the reader confirms the merge.
+let preview: Account | undefined
+
+export function previewAccount() {
+  return preview
+}
+
+export function setPreviewAccount(value?: Account) {
+  preview = value
+}
+
 export async function request(url: string, init?: RequestInit) {
   const started = session()
-  const response = await fetch(url, { cache: 'no-store', ...init })
+  const reader = account()?.readerId ?? (started === 'local' ? preview?.readerId : undefined)
+  const headers = new Headers(init?.headers)
+  const expected = url === '/api/logout' ? localStorage.getItem('pendingLogout') ?? reader : reader
+  if (expected) headers.set('X-Reader', expected)
+  const response = await fetch(url, { cache: 'no-store', ...init, headers })
   if (started !== session()) throw new DOMException('Session changed.', 'AbortError')
   if (response.status === 401 && url !== '/api/login' && url !== '/api/logout') {
-    localStorage.setItem('cloudUntil', '0')
-    window.dispatchEvent(new Event('expired'))
+    if (account()) {
+      localStorage.setItem('cloudUntil', '0')
+      window.dispatchEvent(new Event('expired'))
+    }
     throw new ApiError('Sign in again.', 401)
   }
   return response

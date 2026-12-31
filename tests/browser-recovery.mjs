@@ -19,14 +19,15 @@ async function respondOnce(path, response) {
 
 try {
   await browser('open', app.url)
-  await signIn(app.password)
+  await signIn()
   await respondOnce('/api/shortcut/key', 'new Promise(resolve => { window.finishOldRequest = resolve })')
   await click('Settings')
   await see('Checking key')
   await click('Close settings')
   await click('Sign out')
-  await signIn(app.password)
+  await browser('wait', '.sign-in form')
   await evaluate("window.finishOldRequest(Response.json({ error: 'Expired' }, { status: 401 }))")
+  await signIn()
   assert.match(await browser('get', 'text', 'main'), /Inbox/)
 
   await respondOnce('/api/media/', "new Response('truncated', { headers: { 'Content-Type': 'image/png' } })")
@@ -34,6 +35,10 @@ try {
   await evaluate("window.dispatchEvent(new Event('online'))")
   await browser('wait', '--fn', '/Text only|Available offline/.test(document.body.innerText)')
   assert.match(await browser('get', 'text', 'main'), /Text only/)
+  await click('Seasons in the valley')
+  await browser('wait', 'article img')
+  assert.ok(await evaluate('document.querySelector("article img").src.startsWith("blob:")'))
+  await click('Back')
   await click('Refresh')
   await see('Available offline')
 

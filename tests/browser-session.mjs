@@ -21,7 +21,7 @@ async function reconnect() {
 
 const downloaded = () => browser('wait', '--fn', 'document.body.innerText.includes("Available offline")')
 async function locked() {
-  await browser('wait', 'input[type=password]')
+  await browser('wait', '.sign-in form')
   assert.doesNotMatch(await browser('get', 'text', 'body'), /publisher.test|Seasons|Early summer/)
 }
 
@@ -50,7 +50,7 @@ async function paused() {
 
 async function resume() {
   await click('Sign in again')
-  await signIn(app.password)
+  await signIn()
   await browser('wait', '--fn', '!document.body.innerText.includes("Sync paused")')
   await downloaded()
 }
@@ -67,7 +67,7 @@ try {
   }
   await browser('open', app.url)
   await browser('set', 'viewport', '375', '650')
-  await signIn(app.password)
+  await signIn()
   await save('https://publisher.test/reading')
   await downloaded()
   await readOffline(12)
@@ -88,7 +88,7 @@ try {
   await locked()
   await browser('reload')
   await locked()
-  await signIn(app.password)
+  await signIn()
   await downloaded()
   assert.equal(await position(), 12)
 
@@ -114,7 +114,7 @@ try {
   assert.equal(await position(), 20, 'Progress is still pending before local expiry')
   await evaluate(`(() => {
     const now = Date.now()
-    Date.now = () => now + 31 * 86400000
+    Date.now = () => now + 91 * 86400000
     document.dispatchEvent(new Event('visibilitychange'))
   })()`)
   await paused()

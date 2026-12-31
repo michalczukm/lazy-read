@@ -96,7 +96,7 @@ test('concurrent saves share one identity and replay cannot undo a later archive
   assert.equal(articles[0].archived, true)
 })
 
-test('migration preserves an arranged queue with tied timestamps and inserts older captures by age', async t => {
+test('migration preserves the single-owner queue with tied timestamps and starts new libraries empty', async t => {
   const app = await setup(t, undefined, {
     '0012_mcp_connections.sql': db => db.prepare(`
       INSERT INTO articles (id, url, normalizedUrl, position, createdAt) VALUES
@@ -105,10 +105,13 @@ test('migration preserves an arranged queue with tied timestamps and inserts old
       ('c', 'https://c.org/', 'https://c.org/', 1, 200)
     `).run(),
   })
+  const legacy = await app.db.prepare('SELECT id, position FROM legacyArticles ORDER BY position DESC').all()
+  assert.deepEqual(legacy.results, [{ id: 'b', position: 200 }, { id: 'a', position: 101 }, { id: 'c', position: 100 }])
   const phone = await login(app)
+  assert.deepEqual((await phone.library()).articles, [])
   const old = await sync(phone, { ...save('https://old.org/'), createdAt: 50 })
   const recent = await sync(phone, { ...save('https://new.org/'), createdAt: 300 })
-  assert.deepEqual((await phone.library()).articles.map(a => a.id), [recent, 'b', 'a', 'c', old])
+  assert.deepEqual((await phone.library()).articles.map(a => a.id), [recent, old])
 })
 
 test('an offline pin preserves another device’s Up next order and cannot replay after unpinning', async t => {
@@ -219,4 +222,25 @@ test('replaying a failed retry makes no second request but a fresh retry can rec
   await sync(phone, operation('retry', id))
   assert.equal((await prepared(phone, url)).status, 'ready')
   await assertLinksOnly(app)
+})
+
+test('canonical URLs, sync receipts and retired IDs belong to one reader', async t => {
+  const app = await setup(t)
+  const alice = await login(app)
+  const bob = await login(app, 'bob')
+  const first = save('https://example.org/article')
+  const second = { ...save(first.url), opId: first.opId }
+  assert.equal(await sync(alice, first), first.id)
+  assert.equal(await sync(bob, second), second.id)
+  for (const [reader, article] of [[alice, first], [bob, second]]) {
+    assert.equal(await sync(reader, save(first.url + '#again')), article.id)
+    assert.deepEqual((await reader.library()).articles.map(a => a.id), [article.id])
+  }
+
+  await sync(alice, operation('delete', first.id, { confirmed: true, archived: false }))
+  assert.deepEqual(await (await alice.get('/api/retired')).json(), [first.id])
+  assert.deepEqual(await (await bob.get('/api/retired')).json(), [])
+  await sync(bob, { ...save('https://example.org/another'), id: first.id })
+  assert.deepEqual((await bob.library()).articles.map(a => a.id), [first.id, second.id])
+  assert.deepEqual((await alice.library()).articles, [])
 })

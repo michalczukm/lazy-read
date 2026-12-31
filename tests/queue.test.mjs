@@ -2,52 +2,46 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { setup } from './harness.mjs'
 import { html, prepared, publisher, technical } from './publisher.mjs'
-import { beforeRateLimitBurst, jsonPost, login } from './client.mjs'
+import { beginLogin, beforeRateLimitBurst, jsonPost, login } from './client.mjs'
 
-const month = 30 * 24 * 60 * 60 * 1000
+const lifetime = 90 * 24 * 60 * 60 * 1000
 
-test('only the owner can start a private, 30-day browser session', async t => {
-  const { request, password } = await setup(t)
+test('a verified WorkOS login opens a private 90-day session', async t => {
+  const app = await setup(t)
   for (const cookie of ['', '__Host-session=forged']) {
-    assert.equal((await request('/api/library', { headers: { cookie } })).status, 401)
+    assert.equal((await app.request('/api/library', { headers: { cookie } })).status, 401)
   }
-
-  const denied = await request('/api/login', jsonPost({ password: 'wrong' }))
-  assert.equal(denied.status, 401)
-  assert.equal(denied.headers.get('set-cookie'), null)
-
+  assert.equal((await app.request('/api/login', jsonPost({ password: 'legacy' }))).status, 400)
   const start = Date.now()
-  const accepted = await request('/api/login', jsonPost({ password }))
-  assert.equal(accepted.status, 200)
-  const [cookie, ...attributes] = accepted.headers.get('set-cookie').split('; ')
-  for (const flag of ['Secure', 'HttpOnly', 'Path=/', 'SameSite=Strict', 'Max-Age=2592000']) {
-    assert.ok(attributes.includes(flag), flag)
+  const owner = await login(app)
+  for (const flag of ['Secure', 'HttpOnly', 'Path=/', 'SameSite=Lax']) {
+    assert.ok(owner.sessionCookie.includes(flag), flag)
   }
-
-  const response = await request('/api/library', { headers: { cookie } })
+  const age = Number(owner.sessionCookie.match(/Max-Age=(\d+)/)[1])
+  assert.ok(age <= lifetime / 1000 && age >= (start + lifetime - Date.now()) / 1000 - 2)
+  const response = await owner.get('/api/library')
   assert.equal(response.status, 200)
   assert.match(response.headers.get('cache-control'), /no-store/)
   const { articles, expiresAt } = await response.json()
   assert.deepEqual(articles, [])
-  assert.ok(expiresAt >= start + month && expiresAt <= Date.now() + month)
+  assert.ok(expiresAt >= start + lifetime - 1000 && expiresAt <= Date.now() + lifetime)
 })
 
-test('password guesses are rate limited even when followed by a correct password', async t => {
-  const { request, password } = await setup(t)
+test('login starts are rate limited before contacting WorkOS', async t => {
+  const app = await setup(t)
   await beforeRateLimitBurst()
-  for (let attempt = 0; attempt < 5; attempt++) {
-    assert.equal((await request('/api/login', jsonPost({ password: 'bad' }))).status, 401)
-  }
-  const response = await request('/api/login', jsonPost({ password }))
+  for (let attempt = 0; attempt < 5; attempt++) await beginLogin(app)
+  const response = await app.request('/api/login', jsonPost({ transfer: false }))
   assert.equal(response.status, 429)
   assert.equal(response.headers.get('set-cookie'), null)
+  assert.deepEqual(app.auth.calls, [])
 })
 
 test('only same-origin browser writes can start, use or end a session', async t => {
   const app = await setup(t)
   const owner = await login(app)
   for (const [path, body] of [
-    ['/api/login', { password: app.password }],
+    ['/api/login', { transfer: false }],
     ['/api/logout', {}],
     ['/api/articles', { url: 'https://example.com' }],
   ]) {
@@ -79,9 +73,9 @@ test('reading the library does not extend the absolute session expiry', async t 
   const app = await setup(t)
   const owner = await login(app)
   const { expiresAt } = await owner.library()
-  await app.advance(month - 60_000)
+  await app.advance(lifetime - 60_000)
   assert.equal((await owner.library()).expiresAt, expiresAt)
-  await app.advance(month)
+  await app.advance(lifetime)
   assert.equal((await owner.get('/api/library')).status, 401)
   assert.equal((await owner.post('/api/articles', { url: 'https://example.com' })).status, 401)
 })
@@ -170,7 +164,7 @@ test('a failed write is never acknowledged or reflected in the library', async t
 test('oversized JSON is rejected before signing in or saving', async t => {
   const app = await setup(t)
   const padding = 'x'.repeat(20_000)
-  const signin = await app.request('/api/login', jsonPost({ password: app.password, padding }))
+  const signin = await app.request('/api/login', jsonPost({ transfer: false, padding }))
   assert.equal(signin.status, 413)
   const owner = await login(app)
   const save = await owner.post('/api/articles', { url: 'https://example.com', padding })

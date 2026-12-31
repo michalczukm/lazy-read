@@ -43,7 +43,7 @@ try {
   const owner = await login(app)
   await browser('open', app.url)
   await browser('set', 'viewport', '390', '844')
-  await signIn(app.password)
+  await signIn()
   await browser('set', 'offline', 'on')
   await see('Offline ·')
   for (const title of ['Autumn', 'Winter', 'Spring']) await seedLegacyNote(title)

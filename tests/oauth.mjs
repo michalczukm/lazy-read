@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { hash, randomBytes } from "node:crypto";
+import { login } from "./client.mjs";
 
 export const clientId = "https://chatgpt.com/oauth/client.json";
 export const redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
@@ -60,21 +61,22 @@ export function authorization(verifier, overrides = {}) {
   });
 }
 
-export async function consent(app, overrides) {
+export async function consent(app, overrides, reader) {
+  reader ??= await login(app);
   const verifier = randomBytes(32).toString("base64url");
-  const response = await app.request(authorization(verifier, overrides));
+  const response = await app.request(authorization(verifier, overrides), { headers: { cookie: reader.cookie } });
   assert.equal(response.status, 200);
   const html = await response.text();
   const handle = html.match(/name="handle" value="([^"]+)"/)?.[1];
   assert.ok(handle);
-  const cookie = response.headers.get("set-cookie").split(";")[0];
+  const binding = response.headers.get("set-cookie").split(";")[0];
   const decide = (fields, headers) => app.request("/oauth/authorize", {
     method: "POST",
-    headers: { cookie, origin: "https://reader.test", ...headers },
+    headers: { cookie: reader.cookie + "; " + binding, origin: "https://reader.test", ...headers },
     body: new URLSearchParams({ handle, ...fields }),
     redirect: "manual",
   });
-  return { verifier, html, headers: response.headers, decide };
+  return { verifier, html, headers: response.headers, decide, binding };
 }
 
 export function exchange(app, fields) {
@@ -84,9 +86,9 @@ export function exchange(app, fields) {
   });
 }
 
-export async function approve(app, overrides = {}, approval = {}) {
-  const { verifier, decide } = await consent(app, overrides);
-  const approved = await decide({ decision: "approve", password: app.password, ...approval });
+export async function approve(app, overrides = {}, { reader, ...approval } = {}) {
+  const { verifier, decide } = await consent(app, overrides, reader);
+  const approved = await decide({ decision: "approve", ...approval });
   assert.equal(approved.status, 302);
   const callback = new URL(approved.headers.get("location"));
   const expected = new URL(overrides.redirect_uri ?? redirect);

@@ -174,3 +174,21 @@ test('the Shortcut cannot confirm ambiguous, unsafe or uncommitted links', async
   assert.equal((await response.json()).ok, undefined)
   assert.deepEqual((await owner.library()).articles, [])
 })
+
+test('Shortcut keys save only to their own library and stop working on revocation or suspension', async t => {
+  const app = await setup(t)
+  const alice = await login(app)
+  const bob = await login(app, 'bob')
+  const a = await issue(alice)
+  assert.deepEqual(await (await bob.get(keyPath)).json(), { active: false })
+  const b = await issue(bob)
+  const url = 'https://example.org/article'
+  assert.equal((await share(app, a, url)).status, 200)
+  assert.deepEqual((await bob.library()).articles, [])
+  assert.equal((await alice.post(revokePath)).status, 200)
+  assert.equal((await share(app, a, url)).status, 401)
+  assert.equal((await share(app, b, url)).status, 200)
+  assert.notEqual((await alice.library()).articles[0].id, (await bob.library()).articles[0].id)
+  await app.db.prepare('UPDATE readers SET suspended = 1 WHERE readerId = ?').bind(bob.readerId).run()
+  assert.equal((await share(app, b, url)).status, 401)
+})

@@ -12,7 +12,7 @@ for (const mode of ['Local', 'Cloud']) {
     await browser('wait', '[aria-label=Local]')
     await browser('wait', '--fn', '!!navigator.serviceWorker.controller')
     if (mode === 'Local') await click('Local')
-    else await signIn(app.password)
+    else await signIn()
     await see('Your inbox is empty')
 
     const suspendRequests = () => evaluate(`(() => {

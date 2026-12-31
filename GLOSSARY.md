@@ -1,6 +1,6 @@
 # lazy-read
 
-lazy-read lets one reader collect public web articles for reading on their devices.
+lazy-read lets each reader collect public web articles in a private library across their devices.
 
 ## Language
 

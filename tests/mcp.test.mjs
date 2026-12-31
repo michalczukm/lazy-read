@@ -59,7 +59,7 @@ test('a web client and a registered desktop client can use the queue and disconn
   assert.deepEqual((await list(browser)).structuredContent, result.structuredContent)
 })
 
-test('a ChatGPT connection survives migration with its original expiry', async t => {
+test('a single-owner ChatGPT connection never transfers to a new Cloud account', async t => {
   const app = await setup(t, undefined, {
     '0011_chatgpt.sql': db => db.prepare(`INSERT INTO chatgpt (id, connection, grantId, expiresAt)
       VALUES (1, 'existing', 'grant', unixepoch() * 1000 + 600000)`).run(),
@@ -69,12 +69,49 @@ test('a ChatGPT connection survives migration with its original expiry', async t
     },
   })
   const owner = await login(app)
-  assert.deepEqual(await connections(owner), [{
-    id: 'existing', name: 'ChatGPT', clientDomain: 'chatgpt.com', reference: '7555f92010',
-    redirectOrigin: 'https://chatgpt.com', pending: false,
-  }])
-  await app.advance(601_000)
   assert.deepEqual(await connections(owner), [])
+})
+
+test('two readers approve, use and revoke the same client independently', async t => {
+  const app = await setup(t, withChatGPT(publisher(url =>
+    html(page(url.pathname.slice(1), '<p>One reader’s private copy.</p>'))
+  )))
+  const alice = await login(app)
+  const bob = await login(app, 'bob')
+  const editor = reader => connect(t, app, {}, undefined, { reader, priorities: 'write' })
+  const a = await editor(alice)
+  const b = await editor(bob)
+  const [first] = await connections(alice)
+  const [second] = await connections(bob)
+  assert.equal(first.reference, second.reference)
+  assert.notEqual(first.id, second.id)
+  assert.equal((await bob.post('/api/mcp/revoke', { id: first.id })).status, 200)
+  assert.deepEqual(await connections(alice), [first])
+  assert.deepEqual(await connections(bob), [second])
+
+  const url = 'https://publisher.test/Shared'
+  const save = client => client.callTool({ name: 'save_article', arguments: { url } })
+  const queue = async client => (await client.callTool({ name: 'list_queue', arguments: {} })).structuredContent.articles
+  const get = async client => (await client.callTool({ name: 'get_up_next', arguments: {} })).structuredContent
+  const set = id => a.callTool({ name: 'set_up_next', arguments: { version: 0, ids: [id] } })
+  assert.ok(!(await save(a)).isError)
+  const article = await prepared(alice, url)
+  assert.deepEqual(await queue(b), [])
+  assert.ok(!(await save(b)).isError)
+  const other = await prepared(bob, url)
+  assert.notEqual(article.id, other.id)
+  assert.deepEqual((await queue(a)).map(item => item.readerUrl), ['https://reader.test/#article=' + article.id])
+  assert.deepEqual((await get(a)).articles.map(item => item.id), [article.id])
+  assert.equal((await set(other.id)).isError, true)
+  assert.ok(!(await set(article.id)).isError)
+  assert.deepEqual((await get(a)).ids, [article.id])
+  assert.deepEqual((await get(b)).ids, [])
+
+  assert.equal((await alice.post('/api/mcp/revoke', { id: first.id })).status, 200)
+  await assert.rejects(queue(a), { status: 401 })
+  assert.deepEqual((await queue(b)).map(item => item.readerUrl), ['https://reader.test/#article=' + other.id])
+  assert.equal((await bob.post('/api/mcp/revoke', { id: second.id })).status, 200)
+  await assert.rejects(queue(b), { status: 401 })
 })
 
 test('saving again keeps the same queue item and restores it from the archive', async t => {
@@ -394,7 +431,7 @@ test('only an opted-in connection discovers the order, version and safe Inbox ID
   assert.doesNotMatch(JSON.stringify(result), /secret|Private|progress|Archived|paragraph/)
 })
 
-test('the owner can authorize explicit Up next edits while a manual move defeats a stale replacement', async t => {
+test('a reader can authorize explicit Up next edits while a manual move defeats a stale replacement', async t => {
   const app = await setup(t, withChatGPT())
   const owner = await login(app)
   const plain = await connect(t, app)
@@ -430,16 +467,16 @@ test('the owner can authorize explicit Up next edits while a manual move defeats
 
 test('older reading positions still filter before the limit across a page of long articles', async t => {
   const match = crypto.randomUUID()
-  const app = await setup(t, withChatGPT(), {
-    '0013_sync.sql': db => db.batch(Array.from({ length: 11 }, (_, i) => {
-      const id = i === 0 ? match : crypto.randomUUID()
-      const html = '<p>Already read.</p><p>' + 'sunlight '.repeat(i === 0 ? 220 : 221) + '</p>'
-      return db.prepare(`
-        INSERT INTO articles (id, url, normalizedUrl, title, createdAt, position, status, minutes, reader, paragraph)
-        VALUES (?, '', ?, 'Private note', 1, ?, 'ready', 2, ?, 2)
-      `).bind(id, id, i, JSON.stringify({ html }))
-    })),
-  })
+  const app = await setup(t, withChatGPT())
+  const reader = await login(app)
+  await app.db.batch(Array.from({ length: 11 }, (_, i) => {
+    const id = i === 0 ? match : crypto.randomUUID()
+    const html = '<p>Already read.</p><p>' + 'sunlight '.repeat(i === 0 ? 220 : 221) + '</p>'
+    return app.db.prepare(`
+      INSERT INTO articles (readerId, id, url, normalizedUrl, title, createdAt, position, status, minutes, reader, paragraph)
+      VALUES (?, ?, '', ?, 'Private note', 1, ?, 'ready', 2, ?, 2)
+    `).bind(reader.readerId, id, id, i, JSON.stringify({ html }))
+  }))
   const client = await connect(t, app)
   const result = await client.callTool({ name: 'list_queue', arguments: { maxMinutes: 1, limit: 1 } })
   assert.deepEqual(result.structuredContent.articles.map(item => item.readerUrl), ['https://reader.test/#article=' + match])

@@ -70,7 +70,7 @@ const app = await serve(publisher(url => {
   return new Response(null, { status: 404 })
 }))
 try {
-  const flags = [`--host-resolver-rules=MAP publisher.test 127.0.0.1:${site.address().port}`,
+  const flags = ['--disable-dev-shm-usage', `--host-resolver-rules=MAP publisher.test 127.0.0.1:${site.address().port}`,
     '--ignore-certificate-errors-spki-list=' + hash('sha256', key, 'base64')]
   await browser('--args', flags.join(','), 'open', app.url)
   await browser('wait', '[aria-label=Local]')

@@ -12,7 +12,7 @@ const app = await serve(publisher(url => {
 try {
   await browser('open', app.url)
   await browser('set', 'viewport', '320', '720')
-  await signIn(app.password)
+  await signIn()
   await save('https://publisher.test/reading')
   await browser('wait', '--fn', 'document.body.innerText.includes("Seasons in the valley")')
   await click('Seasons in the valley')
@@ -50,7 +50,7 @@ try {
   await click('Older valley')
   await browser('wait', '--fn', 'document.querySelectorAll("article img").length === 2')
   await browser('wait', '--fn', '[...document.querySelectorAll("article img")].every(img => img.naturalWidth > 0)')
-  assert.deepEqual(await app.media(), [path.slice('/api/media/'.length)])
+  assert.deepEqual(await app.media(), [app.aliceId + '/' + path.slice('/api/media/'.length)])
   console.log('Private illustrations and recovery alongside an older Cloud image passed.')
 } finally {
   await browser('close')
