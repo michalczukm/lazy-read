@@ -1,5 +1,6 @@
-import { readResponse } from "../content/response";
 import { isIP } from "node:net";
+import { readResponse } from "../content/response";
+import { mediumArticle } from "./medium";
 import { publicUrl } from "./url";
 
 function publicAddress(address: string) {
@@ -40,23 +41,30 @@ async function resolve(host: string, type: string, signal: AbortSignal) {
   return (Answer || []).filter(record => record.type === 1 || record.type === 28);
 }
 
+async function request(url: URL, types: string[], signal: AbortSignal) {
+  const records = (await Promise.all([
+    resolve(url.hostname, "A", signal),
+    resolve(url.hostname, "AAAA", signal),
+  ])).flat();
+  if (!records.length || records.some(record => !publicAddress(record.data))) throw new Error("Page unavailable");
+
+  return fetch(url, {
+    headers: { Accept: types.join(", ") },
+    cache: "no-store",
+    redirect: "manual",
+    signal,
+  });
+}
+
 export async function fetchRemote(
   source: string, types: string[], maxBytes: number, signal = AbortSignal.timeout(10_000),
 ) {
   let url = publicUrl(source);
   for (let hop = 0; hop <= 3 && url; hop++) {
-    const records = (await Promise.all([
-      resolve(url.hostname, "A", signal),
-      resolve(url.hostname, "AAAA", signal),
-    ])).flat();
-    if (!records.length || records.some(record => !publicAddress(record.data))) break;
-
-    const response = await fetch(url, {
-      headers: { Accept: types.join(", ") },
-      cache: "no-store",
-      redirect: "manual",
-      signal,
-    });
+    let response = await request(url, types, signal);
+    if (response.status === 403 && types.includes("text/html")) {
+      response = await mediumArticle(url, response, maxBytes, (feed, types) => request(feed, types, signal));
+    }
     const result = await readResponse(url, response, types, maxBytes);
     if (result) return result;
     const location = response.headers.get("location");
